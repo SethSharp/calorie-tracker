@@ -5,6 +5,8 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 // https://vite.dev/config/
 export default defineConfig({
+  // Lets `tailscale serve` proxy the dev server to the phone (camera needs HTTPS)
+  server: { allowedHosts: ['.ts.net'] },
   plugins: [
     vue(),
     tailwindcss(),
