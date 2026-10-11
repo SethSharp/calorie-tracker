@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, Plus, Zap } from 'lucide-vue-next'
+import { ArrowLeft, Plus, ScanBarcode, Zap } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MacroFields from '../components/MacroFields.vue'
@@ -130,12 +130,18 @@ async function addQuick() {
   <template v-else>
     <input v-model="search" type="search" placeholder="Search your foods" class="mb-3 w-full" />
 
-    <div class="mb-4 grid grid-cols-2 gap-2">
+    <div class="mb-4 grid grid-cols-3 gap-2">
+      <RouterLink
+        :to="{ name: 'scan', query: { date, slot } }"
+        class="flex items-center justify-center gap-1.5 rounded-lg bg-accent py-2.5 text-sm font-medium text-bg"
+      >
+        <ScanBarcode class="size-4" /> Scan
+      </RouterLink>
       <RouterLink
         :to="{ name: 'food-new', query: { return: 'add', date, slot } }"
         class="flex items-center justify-center gap-1.5 rounded-lg border border-border py-2.5 text-sm"
       >
-        <Plus class="size-4" /> New food
+        <Plus class="size-4" /> New
       </RouterLink>
       <button class="flex items-center justify-center gap-1.5 rounded-lg border border-border py-2.5 text-sm" @click="quickAdding = true">
         <Zap class="size-4" /> Quick add

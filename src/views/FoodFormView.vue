@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ArrowLeft } from 'lucide-vue-next'
+import { ArrowLeft, LoaderCircle } from 'lucide-vue-next'
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MacroFields from '../components/MacroFields.vue'
 import { db, newId, tombstone, type Macros } from '../lib/db'
 import { kjToKcal, round, ZERO } from '../lib/nutrition'
+import { lookupBarcode } from '../lib/openFoodFacts'
 
 const props = defineProps<{ id?: string }>()
 
@@ -19,6 +20,28 @@ const form = ref({
 })
 
 const kj = ref<number>()
+
+const barcode = route.query.barcode as string | undefined
+const lookup = ref<'loading' | 'found' | 'missing' | 'offline'>()
+
+if (barcode) {
+  lookup.value = 'loading'
+
+  lookupBarcode(barcode)
+    .then((product) => {
+      if (!product) return (lookup.value = 'missing')
+
+      form.value = { name: product.name, brand: product.brand ?? '', servingGrams: product.servingGrams, per100g: product.per100g }
+      lookup.value = 'found'
+    })
+    .catch(() => (lookup.value = 'offline'))
+}
+
+const LOOKUP_MESSAGES = {
+  found: 'Found on Open Food Facts. Check it against the label, then save.',
+  missing: "Not on Open Food Facts yet. Enter it from the label and it'll scan instantly next time.",
+  offline: "Couldn't reach Open Food Facts. Enter it from the label.",
+}
 
 if (props.id) {
   db.foods.get(props.id).then((food) => {
@@ -49,7 +72,7 @@ async function save() {
   }
 
   const id = newId()
-  await db.foods.add({ id, source: 'manual', ...values })
+  await db.foods.add({ id, barcode, source: lookup.value === 'found' ? 'off' : 'manual', ...values })
 
   if (route.query.return === 'add') {
     return router.replace({ name: 'add', query: { date: route.query.date, slot: route.query.slot, food: id } })
@@ -72,10 +95,22 @@ async function remove() {
     <h1 class="text-lg font-semibold">{{ id ? 'Edit food' : 'New food' }}</h1>
   </header>
 
-  <form class="grid gap-4" @submit.prevent="save">
+  <div v-if="lookup === 'loading'" class="flex items-center justify-center gap-2 py-12 text-sm text-muted">
+    <LoaderCircle class="size-4 animate-spin" /> Looking up {{ barcode }}
+  </div>
+
+  <form v-else class="grid gap-4" @submit.prevent="save">
+    <p v-if="lookup" class="rounded-2xl bg-accent-soft p-4 text-sm">{{ LOOKUP_MESSAGES[lookup] }}</p>
+
     <section class="grid gap-3 rounded-2xl bg-surface p-4">
-      <input v-model="form.name" placeholder="Name" required />
-      <input v-model="form.brand" placeholder="Brand (optional)" />
+      <label class="grid gap-1 text-sm">
+        <span class="text-muted">Name</span>
+        <input v-model="form.name" required />
+      </label>
+      <label class="grid gap-1 text-sm">
+        <span class="text-muted">Brand (optional)</span>
+        <input v-model="form.brand" />
+      </label>
       <label class="grid gap-1 text-sm">
         <span class="text-muted">Serving size (g, optional)</span>
         <input v-model.number="form.servingGrams" type="number" step="any" inputmode="decimal" min="0" />

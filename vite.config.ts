@@ -28,6 +28,8 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: '/index.html',
+        // Bundle the ZXing wasm so scanning works offline
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,wasm}'],
       },
     }),
   ],

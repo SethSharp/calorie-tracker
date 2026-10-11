@@ -5,6 +5,7 @@ export const router = createRouter({
   routes: [
     { path: '/', name: 'today', component: () => import('./views/TodayView.vue') },
     { path: '/add', name: 'add', component: () => import('./views/AddView.vue') },
+    { path: '/scan', name: 'scan', component: () => import('./views/ScanView.vue') },
     { path: '/foods', name: 'foods', component: () => import('./views/FoodsView.vue') },
     { path: '/foods/new', name: 'food-new', component: () => import('./views/FoodFormView.vue') },
     { path: '/foods/:id', name: 'food-edit', component: () => import('./views/FoodFormView.vue'), props: true },
