@@ -84,7 +84,6 @@ db.version(1).stores({
   settings: 'id',
 })
 
-export const TABLES = ['foods', 'meals', 'entries', 'weights', 'water', 'settings'] as const
 
 export const newId = () => crypto.randomUUID()
 
