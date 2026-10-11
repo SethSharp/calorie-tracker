@@ -1,0 +1,14 @@
+import { createRouter, createWebHistory } from 'vue-router'
+
+export const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/', name: 'today', component: () => import('./views/TodayView.vue') },
+    { path: '/add', name: 'add', component: () => import('./views/AddView.vue') },
+    { path: '/foods', name: 'foods', component: () => import('./views/FoodsView.vue') },
+    { path: '/foods/new', name: 'food-new', component: () => import('./views/FoodFormView.vue') },
+    { path: '/foods/:id', name: 'food-edit', component: () => import('./views/FoodFormView.vue'), props: true },
+    { path: '/weight', name: 'weight', component: () => import('./views/WeightView.vue') },
+    { path: '/settings', name: 'settings', component: () => import('./views/SettingsView.vue') },
+  ],
+})

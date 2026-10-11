@@ -1,5 +1,15 @@
-# Vue 3 + TypeScript + Vite
+# Calorie Tracker
 
-This template should help get you started developing with Vue 3 and TypeScript in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+Personal calorie, macro, water and weight tracker. A local-first Vue PWA: data lives in IndexedDB on the device, installed to the iPhone home screen, hosted on the homelab via Coolify.
 
-Learn more about the recommended Project Setup and IDE Support in the [Vue Docs TypeScript Guide](https://vuejs.org/guide/typescript/overview.html#project-setup).
+```bash
+pnpm install
+pnpm dev        # http://localhost:5173
+pnpm build      # static output in dist/
+```
+
+Regenerate PWA icons after editing `public/icon.svg`:
+
+```bash
+npx pwa-assets-generator
+```
