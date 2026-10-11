@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 import MacroFields from '../components/MacroFields.vue'
+import TargetCalculator from '../components/TargetCalculator.vue'
 import { useSettings } from '../composables/useSettings'
 import { exportBackup, importBackup } from '../lib/backup'
 import { db, SETTINGS_ID, type Macros } from '../lib/db'
@@ -18,7 +19,7 @@ watch(settings, (value) => {
 })
 
 async function save() {
-  await db.settings.put({ id: SETTINGS_ID, targets: { ...targets.value }, waterMl: waterMl.value, updatedAt: Date.now() })
+  await db.settings.put({ ...settings.value, id: SETTINGS_ID, targets: { ...targets.value }, waterMl: waterMl.value, updatedAt: Date.now() })
   saved.value = true
   setTimeout(() => (saved.value = false), 2000)
 }
@@ -56,6 +57,8 @@ async function onImport(event: Event) {
     </label>
     <button type="submit" class="rounded-lg bg-accent py-2.5 font-medium text-bg">{{ saved ? 'Saved' : 'Save targets' }}</button>
   </form>
+
+  <TargetCalculator class="mb-4" />
 
   <section class="grid gap-3 rounded-2xl bg-surface p-4">
     <h2 class="font-medium">Data</h2>

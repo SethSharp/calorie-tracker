@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
+import type { Profile } from './targets'
 
 export interface Macros {
   kcal: number
@@ -53,6 +54,7 @@ export interface Water extends Syncable {
 export interface Settings extends Syncable {
   targets: Macros
   waterMl: number
+  profile?: Profile
 }
 
 export const SETTINGS_ID = 'settings'
