@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { ArrowLeft, Plus, ScanBarcode, Zap } from 'lucide-vue-next'
+import { ArrowLeft, Plus, ScanBarcode, Utensils, Zap } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MacroFields from '../components/MacroFields.vue'
+import MealPicker from '../components/MealPicker.vue'
 import PortionPicker from '../components/PortionPicker.vue'
 import { useLiveQuery } from '../composables/useLiveQuery'
 import { shiftDate, toDateKey } from '../lib/date'
-import { db, isLive, newId, type Food, type Macros, type Slot } from '../lib/db'
+import { db, isLive, newId, type Food, type Macros, type Meal, type Slot } from '../lib/db'
+import { logPortions, portionMacros, portions, type Portion } from '../lib/meals'
 import { round, scale, ZERO } from '../lib/nutrition'
 
 const SLOT_LABELS: Record<Slot, string> = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snack: 'Snack' }
@@ -29,10 +31,13 @@ function slotForNow(): Slot {
 
 const search = ref('')
 const selected = ref<Food>()
+const selectedMeal = ref<Meal>()
 const quickAdding = ref(false)
 const quick = ref({ name: '', macros: { ...ZERO } as Macros })
 
 const foods = useLiveQuery(() => db.foods.filter(isLive).toArray(), [])
+const meals = useLiveQuery(() => db.meals.filter(isLive).toArray(), [])
+const foodsById = computed(() => new Map(foods.value.map((food) => [food.id, food])))
 
 // Most recently logged foods first, from the last 30 days
 const recentIds = useLiveQuery(async () => {
@@ -55,6 +60,16 @@ const results = computed(() => {
   return recentIds.value.flatMap((id) => byId.get(id) ?? []).slice(0, 15)
 })
 
+// Saved meals are few, so they all show above Recent until a search narrows them
+const mealResults = computed(() => {
+  const term = search.value.trim().toLowerCase()
+
+  return meals.value
+    .filter((meal) => !term || meal.name.toLowerCase().includes(term))
+    .map((meal) => ({ meal, kcal: portionMacros(portions(meal, foodsById.value)).kcal }))
+    .sort((a, b) => a.meal.name.localeCompare(b.meal.name))
+})
+
 // Returning from "New food" preselects what was just created
 const preselect = route.query.food as string | undefined
 if (preselect) db.foods.get(preselect).then((food) => (selected.value = food))
@@ -74,6 +89,12 @@ async function addFood(grams: number) {
     macros: scale(food.per100g, grams),
     updatedAt: Date.now(),
   })
+
+  done()
+}
+
+async function addMeal(list: Portion[]) {
+  await logPortions(list, date, slot.value)
 
   done()
 }
@@ -114,6 +135,16 @@ async function addQuick() {
 
   <PortionPicker v-if="selected" :key="selected.id" :food="selected" class="mb-4" @add="addFood" @cancel="selected = undefined" />
 
+  <MealPicker
+    v-else-if="selectedMeal"
+    :key="selectedMeal.id"
+    :meal="selectedMeal"
+    :foods="foodsById"
+    class="mb-4"
+    @add="addMeal"
+    @cancel="selectedMeal = undefined"
+  />
+
   <template v-else-if="quickAdding">
     <div class="mb-4 grid gap-3 rounded-2xl bg-surface p-4">
       <input v-model="quick.name" placeholder="Name (optional)" />
@@ -128,7 +159,7 @@ async function addQuick() {
   </template>
 
   <template v-else>
-    <input v-model="search" type="search" placeholder="Search your foods" class="mb-3 w-full" />
+    <input v-model="search" type="search" placeholder="Search foods and meals" class="mb-3 w-full" />
 
     <div class="mb-4 grid grid-cols-3 gap-2">
       <RouterLink
@@ -148,6 +179,22 @@ async function addQuick() {
       </button>
     </div>
 
+    <template v-if="mealResults.length">
+      <h2 class="mb-2 text-xs font-medium tracking-wide text-muted uppercase">Meals</h2>
+
+      <ul class="mb-4 divide-y divide-border rounded-2xl bg-surface px-4">
+        <li v-for="{ meal, kcal } in mealResults" :key="meal.id">
+          <button class="flex w-full items-center justify-between gap-3 py-3 text-left" @click="selectedMeal = meal">
+            <span class="flex min-w-0 items-center gap-2">
+              <Utensils class="size-4 shrink-0 text-accent" />
+              <span class="truncate">{{ meal.name }}</span>
+            </span>
+            <span class="shrink-0 text-xs tabular-nums text-muted">{{ meal.items.length }} items · {{ round(kcal) }} kcal</span>
+          </button>
+        </li>
+      </ul>
+    </template>
+
     <h2 v-if="!search && results.length" class="mb-2 text-xs font-medium tracking-wide text-muted uppercase">Recent</h2>
 
     <ul v-if="results.length" class="divide-y divide-border rounded-2xl bg-surface px-4">
@@ -162,7 +209,7 @@ async function addQuick() {
       </li>
     </ul>
 
-    <p v-else class="py-8 text-center text-sm text-muted">
+    <p v-else-if="!mealResults.length" class="py-8 text-center text-sm text-muted">
       {{ search ? 'No matches. Add it as a new food.' : 'No foods yet. Add your first one.' }}
     </p>
   </template>

@@ -9,6 +9,7 @@ export const router = createRouter({
     { path: '/foods', name: 'foods', component: () => import('./views/FoodsView.vue') },
     { path: '/foods/new', name: 'food-new', component: () => import('./views/FoodFormView.vue') },
     { path: '/foods/:id', name: 'food-edit', component: () => import('./views/FoodFormView.vue'), props: true },
+    { path: '/meals/:id', name: 'meal-edit', component: () => import('./views/MealFormView.vue'), props: true },
     { path: '/weight', name: 'weight', component: () => import('./views/WeightView.vue') },
     { path: '/settings', name: 'settings', component: () => import('./views/SettingsView.vue') },
   ],
