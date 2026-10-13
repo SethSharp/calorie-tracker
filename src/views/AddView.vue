@@ -74,6 +74,10 @@ const mealResults = computed(() => {
 const preselect = route.query.food as string | undefined
 if (preselect) db.foods.get(preselect).then((food) => (selected.value = food))
 
+// Same for "New meal"
+const preselectMeal = route.query.meal as string | undefined
+if (preselectMeal) db.meals.get(preselectMeal).then((meal) => (selectedMeal.value = meal))
+
 const done = () => router.replace({ name: 'today', query: date === toDateKey() ? {} : { date } })
 
 async function addFood(grams: number) {
@@ -118,7 +122,7 @@ async function addQuick() {
     <button class="-ml-2 p-2" aria-label="Back" @click="done">
       <ArrowLeft class="size-5" />
     </button>
-    <h1 class="text-lg font-semibold">Add food</h1>
+    <h1 class="text-lg font-semibold">Add</h1>
   </header>
 
   <div class="mb-4 flex gap-2 overflow-x-auto">
@@ -161,22 +165,28 @@ async function addQuick() {
   <template v-else>
     <input v-model="search" type="search" placeholder="Search foods and meals" class="mb-3 w-full" />
 
-    <div class="mb-4 grid grid-cols-3 gap-2">
+    <div class="mb-4 grid grid-cols-2 gap-2">
       <RouterLink
         :to="{ name: 'scan', query: { date, slot } }"
         class="flex items-center justify-center gap-1.5 rounded-lg bg-accent py-2.5 text-sm font-medium text-bg"
       >
         <ScanBarcode class="size-4" /> Scan
       </RouterLink>
+      <button class="flex items-center justify-center gap-1.5 rounded-lg border border-border py-2.5 text-sm" @click="quickAdding = true">
+        <Zap class="size-4" /> Quick add
+      </button>
       <RouterLink
         :to="{ name: 'food-new', query: { return: 'add', date, slot } }"
         class="flex items-center justify-center gap-1.5 rounded-lg border border-border py-2.5 text-sm"
       >
-        <Plus class="size-4" /> New
+        <Plus class="size-4" /> New food
       </RouterLink>
-      <button class="flex items-center justify-center gap-1.5 rounded-lg border border-border py-2.5 text-sm" @click="quickAdding = true">
-        <Zap class="size-4" /> Quick add
-      </button>
+      <RouterLink
+        :to="{ name: 'meal-new', query: { return: 'add', date, slot } }"
+        class="flex items-center justify-center gap-1.5 rounded-lg border border-border py-2.5 text-sm"
+      >
+        <Utensils class="size-4" /> New meal
+      </RouterLink>
     </div>
 
     <template v-if="mealResults.length">

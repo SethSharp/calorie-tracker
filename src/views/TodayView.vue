@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { BookmarkPlus, ChevronLeft, ChevronRight, Droplet, Plus } from 'lucide-vue-next'
-import { computed, ref } from 'vue'
+import { ChevronLeft, ChevronRight, Droplet, Plus } from 'lucide-vue-next'
+import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import EntryRow from '../components/EntryRow.vue'
 import ProgressBar from '../components/ProgressBar.vue'
 import { useLiveQuery } from '../composables/useLiveQuery'
 import { useSettings } from '../composables/useSettings'
 import { formatDay, shiftDate, toDateKey } from '../lib/date'
-import { db, isLive, newId, tombstone, type Entry, type Slot } from '../lib/db'
+import { db, isLive, newId, tombstone, type Slot } from '../lib/db'
 import { MACROS, round, sum } from '../lib/nutrition'
 
 const SLOTS: { key: Slot; label: string }[] = [
@@ -53,31 +53,6 @@ function goTo(days: number) {
 }
 
 const addWater = () => db.water.add({ id: newId(), date: date.value, ml: GLASS_ML, updatedAt: Date.now() })
-
-const savingSlot = ref<Slot>()
-const savedSlot = ref<Slot>()
-const mealName = ref('')
-
-// Only entries backed by a saved food can go into a meal. Quick adds have no food to scale
-const isFoodEntry = (entry: Entry) => !!entry.foodId && !!entry.grams
-
-function startSaving(slot: { key: Slot; label: string }) {
-  savingSlot.value = slot.key
-  mealName.value = `Usual ${slot.label.toLowerCase()}`
-}
-
-async function saveMeal(items: Entry[]) {
-  await db.meals.add({
-    id: newId(),
-    name: mealName.value.trim(),
-    items: items.filter(isFoodEntry).map((entry) => ({ foodId: entry.foodId!, grams: entry.grams! })),
-    updatedAt: Date.now(),
-  })
-
-  savedSlot.value = savingSlot.value
-  savingSlot.value = undefined
-  window.setTimeout(() => (savedSlot.value = undefined), 2500)
-}
 
 function removeWater() {
   const last = water.value.at(-1)
@@ -141,31 +116,14 @@ function removeWater() {
         {{ slot.label }}
         <span v-if="slot.kcal" class="ml-1 text-sm font-normal tabular-nums text-muted">{{ round(slot.kcal) }}</span>
       </h2>
-      <div class="-mr-1 flex items-center">
-        <button
-          v-if="slot.items.some(isFoodEntry)"
-          class="rounded-lg p-1.5 text-muted"
-          :aria-label="`Save ${slot.label} as a meal`"
-          @click="startSaving(slot)"
-        >
-          <BookmarkPlus class="size-5" />
-        </button>
-        <RouterLink :to="{ name: 'add', query: { date, slot: slot.key } }" class="rounded-lg p-1.5 text-accent" :aria-label="`Add to ${slot.label}`">
-          <Plus class="size-5" />
-        </RouterLink>
-      </div>
+      <RouterLink
+        :to="{ name: 'add', query: { date, slot: slot.key } }"
+        class="-mr-1 rounded-lg p-1.5 text-accent"
+        :aria-label="`Add to ${slot.label}`"
+      >
+        <Plus class="size-5" />
+      </RouterLink>
     </div>
-
-    <form v-if="savingSlot === slot.key" class="mt-2 grid gap-2" @submit.prevent="saveMeal(slot.items)">
-      <div class="flex gap-2">
-        <input v-model="mealName" required aria-label="Meal name" />
-        <button type="button" class="shrink-0 rounded-lg border border-border px-3 text-sm" @click="savingSlot = undefined">Cancel</button>
-        <button class="shrink-0 rounded-lg bg-accent px-3 text-sm font-medium text-bg">Save</button>
-      </div>
-      <p v-if="!slot.items.every(isFoodEntry)" class="text-xs text-muted">Quick adds aren't included in meals.</p>
-    </form>
-
-    <p v-if="savedSlot === slot.key" class="mt-2 text-sm text-accent">Saved as a meal. Find it in Add.</p>
 
     <ul v-if="slot.items.length" class="mt-1 divide-y divide-border">
       <EntryRow v-for="entry in slot.items" :key="entry.id" :entry="entry" />
