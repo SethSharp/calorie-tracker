@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { ArrowLeft, X } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useLiveQuery } from '../composables/useLiveQuery'
-import { db, isLive, tombstone, type Meal } from '../lib/db'
+import { db, isLive, newId, tombstone, type Meal } from '../lib/db'
 import { portionMacros, portions } from '../lib/meals'
 import { round, scale } from '../lib/nutrition'
 
-const props = defineProps<{ id: string }>()
+const props = defineProps<{ id?: string }>()
 
+const route = useRoute()
 const router = useRouter()
 
 const name = ref('')
@@ -19,12 +20,14 @@ const foods = useLiveQuery(() => db.foods.orderBy('name').filter(isLive).toArray
 const byId = computed(() => new Map(foods.value.map((food) => [food.id, food])))
 const total = computed(() => portionMacros(portions({ items: items.value } as Meal, byId.value)))
 
-db.meals.get(props.id).then((meal) => {
-  if (!meal || !isLive(meal)) return router.replace({ name: 'foods' })
+if (props.id) {
+  db.meals.get(props.id).then((meal) => {
+    if (!meal || !isLive(meal)) return router.replace({ name: 'foods' })
 
-  name.value = meal.name
-  items.value = meal.items.map((item) => ({ ...item }))
-})
+    name.value = meal.name
+    items.value = meal.items.map((item) => ({ ...item }))
+  })
+}
 
 function addItem() {
   const food = byId.value.get(adding.value)
@@ -35,17 +38,32 @@ function addItem() {
 }
 
 async function save() {
-  await db.meals.update(props.id, {
+  const values = {
     name: name.value.trim(),
-    items: items.value.filter((item) => item.grams > 0),
+    // Plain copies: IndexedDB can't clone the reactive proxies
+    items: items.value.filter((item) => item.grams > 0).map(({ foodId, grams }) => ({ foodId, grams })),
     updatedAt: Date.now(),
-  })
+  }
+
+  if (props.id) {
+    await db.meals.update(props.id, values)
+
+    return router.back()
+  }
+
+  const id = newId()
+  await db.meals.add({ id, ...values })
+
+  // Created from Add, so go straight back with the new meal ready to log
+  if (route.query.return === 'add') {
+    return router.replace({ name: 'add', query: { date: route.query.date, slot: route.query.slot, meal: id } })
+  }
 
   router.back()
 }
 
 async function remove() {
-  await db.meals.update(props.id, tombstone())
+  await db.meals.update(props.id!, tombstone())
   router.back()
 }
 </script>
@@ -55,7 +73,7 @@ async function remove() {
     <button class="-ml-2 p-2" aria-label="Back" @click="router.back()">
       <ArrowLeft class="size-5" />
     </button>
-    <h1 class="text-lg font-semibold">Edit meal</h1>
+    <h1 class="text-lg font-semibold">{{ id ? 'Edit meal' : 'New meal' }}</h1>
   </header>
 
   <form class="grid gap-4" @submit.prevent="save">
@@ -103,6 +121,6 @@ async function remove() {
     </section>
 
     <button type="submit" class="rounded-lg bg-accent py-3 font-medium text-bg disabled:opacity-40" :disabled="!items.length">Save</button>
-    <button type="button" class="py-2 text-sm text-danger" @click="remove">Delete meal</button>
+    <button v-if="id" type="button" class="py-2 text-sm text-danger" @click="remove">Delete meal</button>
   </form>
 </template>

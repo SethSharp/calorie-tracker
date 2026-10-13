@@ -29,9 +29,14 @@ const mealResults = computed(() =>
 <template>
   <header class="mb-4 flex items-center justify-between">
     <h1 class="text-lg font-semibold">Foods</h1>
-    <RouterLink :to="{ name: 'food-new' }" class="-mr-1 rounded-lg p-1.5 text-accent" aria-label="New food">
-      <Plus class="size-5" />
-    </RouterLink>
+    <div class="flex gap-2">
+      <RouterLink :to="{ name: 'meal-new' }" class="flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-sm">
+        <Plus class="size-4" /> Meal
+      </RouterLink>
+      <RouterLink :to="{ name: 'food-new' }" class="flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-sm">
+        <Plus class="size-4" /> Food
+      </RouterLink>
+    </div>
   </header>
 
   <input v-model="search" type="search" placeholder="Search" class="mb-3 w-full" />
