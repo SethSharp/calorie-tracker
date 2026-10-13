@@ -40,7 +40,8 @@ function addItem() {
 async function save() {
   const values = {
     name: name.value.trim(),
-    items: items.value.filter((item) => item.grams > 0),
+    // Plain copies: IndexedDB can't clone the reactive proxies
+    items: items.value.filter((item) => item.grams > 0).map(({ foodId, grams }) => ({ foodId, grams })),
     updatedAt: Date.now(),
   }
 
