@@ -21,10 +21,11 @@ const GLASS_ML = 250
 const route = useRoute()
 const router = useRouter()
 const settings = useSettings()
-const targets = useTargets()
+const { targetsOn } = useTargets()
 
 const today = toDateKey()
 const date = computed(() => (route.query.date as string | undefined) ?? today)
+const targets = computed(() => targetsOn(date.value))
 
 const entries = useLiveQuery(
   async () => (await db.entries.where('date').equals(date.value).filter(isLive).toArray()).sort(byLoggedAt),
@@ -64,7 +65,7 @@ function removeWater() {
     <button v-if="date !== today" class="rounded-lg border border-border px-2.5 py-1 text-sm text-accent" @click="goTo(today)">Today</button>
   </header>
 
-  <DayStrip class="mb-4" :date :target-kcal="targets.kcal" @select="goTo" />
+  <DayStrip class="mb-4" :date @select="goTo" />
 
   <section class="mb-4 rounded-2xl bg-surface p-4">
     <div class="mb-4 text-center">

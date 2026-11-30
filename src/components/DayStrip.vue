@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useLiveQuery } from '../composables/useLiveQuery'
+import { useTargets } from '../composables/useTargets'
 import { dayRange, fromDateKey, shiftDate, toDateKey } from '../lib/date'
 import { db, isLive } from '../lib/db'
 
@@ -8,9 +9,11 @@ const PAGE_DAYS = 30
 const FUTURE_DAYS = 7
 const LOAD_THRESHOLD_PX = 240
 
-const props = defineProps<{ date: string; targetKcal: number }>()
+const props = defineProps<{ date: string }>()
 
 const emit = defineEmits<{ select: [date: string] }>()
+
+const { targetsOn } = useTargets()
 
 const today = toDateKey()
 const end = shiftDate(today, FUTURE_DAYS)
@@ -43,7 +46,11 @@ const kcalByDay = useLiveQuery(
   start,
 )
 
-const progress = (key: string) => Math.min(100, props.targetKcal ? ((kcalByDay.value.get(key) ?? 0) / props.targetKcal) * 100 : 0)
+function progress(key: string) {
+  const kcal = kcalByDay.value.get(key)
+
+  return kcal ? Math.min(100, (kcal / (targetsOn(key).kcal || 1)) * 100) : 0
+}
 
 const strip = ref<HTMLElement>()
 let loading = false
