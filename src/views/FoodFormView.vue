@@ -21,6 +21,7 @@ const form = ref({
   servingGrams: undefined as number | undefined,
   per100g: { ...ZERO } as Macros,
   micros: {} as Micros,
+  abv: undefined as number | undefined,
 })
 
 const kj = ref<number>()
@@ -41,6 +42,7 @@ if (barcode) {
         servingGrams: product.servingGrams,
         per100g: product.per100g,
         micros: { ...product.micros },
+        abv: product.abv,
       }
       lookup.value = 'found'
     })
@@ -63,6 +65,7 @@ if (props.id) {
       servingGrams: food.servingGrams,
       per100g: { ...food.per100g },
       micros: { ...food.micros },
+      abv: food.abv,
     }
   })
 }
@@ -79,6 +82,7 @@ async function save() {
     servingGrams: form.value.servingGrams || undefined,
     per100g: { ...form.value.per100g },
     micros: cleanMicros(form.value.micros),
+    abv: form.value.abv || undefined,
     updatedAt: Date.now(),
   }
 
@@ -150,6 +154,17 @@ async function remove() {
       </label>
 
       <MacroFields v-model="form.per100g" />
+    </section>
+
+    <section class="grid gap-3 rounded-2xl bg-surface p-4">
+      <label class="grid gap-1 text-sm">
+        <span class="text-muted">Alcohol (% ABV, drinks only)</span>
+        <input v-model.number="form.abv" type="number" step="any" inputmode="decimal" min="0" max="100" placeholder="0" />
+        <span class="text-xs text-muted">
+          For beer, wine and spirits. Set the serving size to the pour in ml (a 375 ml can is 375) and it counts towards the day's standard
+          drinks. The calories above already include the alcohol.
+        </span>
+      </label>
     </section>
 
     <details class="rounded-2xl bg-surface" :open="hasMicros(form.micros)">

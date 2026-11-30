@@ -29,6 +29,8 @@ export interface Food extends Syncable {
   per100g: Macros
   // Also per 100g
   micros?: Micros
+  // Alcohol by volume, in percent, for drinks. Their serving size is the pour in ml
+  abv?: number
   servingGrams?: number
   source: 'off' | 'manual'
 }
@@ -62,6 +64,8 @@ export interface Entry extends Syncable {
   // Snapshot at log time, so editing a food never rewrites history
   macros: Macros
   micros?: Micros
+  // Grams of pure alcohol in what was drunk
+  alcoholG?: number
   items?: EntryItem[]
   // Keeps the day's order stable when an entry is edited later
   loggedAt?: number

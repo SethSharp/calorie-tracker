@@ -8,6 +8,7 @@ export interface OffProduct {
   servingGrams?: number
   per100g: Macros
   micros?: Micros
+  abv?: number
 }
 
 interface OffResponse {
@@ -43,6 +44,8 @@ export async function lookupBarcode(barcode: string): Promise<OffProduct | undef
     name: product.product_name_en || product.product_name || '',
     brand: product.brands?.split(',')[0]?.trim() || undefined,
     servingGrams: Number(product.serving_quantity) || undefined,
+    // Listed as percent by volume, despite the `_100g` name
+    abv: Number(n['alcohol_100g']) > 0 && Number(n['alcohol_100g']) <= 100 ? Number(n['alcohol_100g']) : undefined,
     // Only there when someone has entered them, which is mostly fortified products
     micros: cleanMicros(
       Object.fromEntries(MICROS.map((micro) => [micro.key, n[micro.offKey] === undefined ? undefined : Number(n[micro.offKey]) * micro.perGram])),
