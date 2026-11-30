@@ -1,3 +1,4 @@
+import { alcoholGrams } from './alcohol'
 import { db, newId, tombstone, type Entry, type Food, type Macros, type Meal, type Slot } from './db'
 import { portions } from './meals'
 import { scaleMicros, sumMicros } from './micros'
@@ -39,6 +40,7 @@ export function logFood(food: Food, date: string, slot: Slot, servings = 1) {
     grams,
     macros: scale(food.per100g, grams),
     micros: scaleMicros(food.micros, grams / 100),
+    alcoholG: alcoholGrams(food, grams),
     loggedAt: now,
     updatedAt: now,
   })
@@ -67,6 +69,7 @@ export function logMeal(meal: Meal, foods: Map<string, Food>, date: string, slot
     items,
     macros: sum(items.map((item) => item.macros)),
     micros: sumMicros(eaten.map(({ food, grams }) => scaleMicros(food.micros, grams / 100))),
+    alcoholG: eaten.reduce((total, { food, grams }) => total + (alcoholGrams(food, grams) ?? 0), 0) || undefined,
     loggedAt: now,
     updatedAt: now,
   })
@@ -82,6 +85,7 @@ export function setServings(entry: Entry, servings: number) {
     servings,
     macros: scaleBy(entry.macros, factor),
     ...(entry.micros ? { micros: scaleMicros(entry.micros, factor) } : {}),
+    ...(entry.alcoholG ? { alcoholG: entry.alcoholG * factor } : {}),
     ...(entry.grams ? { grams: entry.grams * factor } : {}),
     ...(entry.items
       ? { items: entry.items.map((item) => ({ ...item, grams: item.grams * factor, macros: scaleBy(item.macros, factor) })) }

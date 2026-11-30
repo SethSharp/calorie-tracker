@@ -56,6 +56,9 @@ export interface DayFacts {
   sleep?: number
   sunlight?: number
   water?: number
+  // Standard drinks. Zero on a day with food logged and no drinks, absent when nothing was logged
+  alcohol?: number
+  alcoholBefore?: number
   kcal?: number
   kcalBefore?: number
   protein?: number
@@ -66,6 +69,15 @@ export interface DayFacts {
 export const FACTORS = [
   { key: 'sleep', label: 'Sleep', unit: 'h', digits: 1, more: 'more sleep', less: 'less sleep' },
   { key: 'water', label: 'Water', unit: 'ml', digits: 0, more: 'more water', less: 'less water' },
+  { key: 'alcohol', label: 'Alcohol', unit: 'drinks', digits: 1, more: 'more alcohol', less: 'less alcohol' },
+  {
+    key: 'alcoholBefore',
+    label: 'Alcohol the day before',
+    unit: 'drinks',
+    digits: 1,
+    more: 'more alcohol the day before',
+    less: 'less alcohol the day before',
+  },
   { key: 'kcal', label: 'Calories', unit: 'kcal', digits: 0, more: 'more calories', less: 'fewer calories' },
   {
     key: 'kcalBefore',

@@ -8,10 +8,11 @@ import WellbeingTrends from '../components/WellbeingTrends.vue'
 import { useLiveQuery } from '../composables/useLiveQuery'
 import { useTargets } from '../composables/useTargets'
 import { useWeights } from '../composables/useWeights'
+import { standardDrinks, totalAlcohol } from '../lib/alcohol'
 import { dayRange, formatDay, shiftDate, toDateKey } from '../lib/date'
 import { db, isLive, tombstone } from '../lib/db'
 import { contributions } from '../lib/log'
-import { ENERGY, MACROS, round, scaleBy, sum } from '../lib/nutrition'
+import { ENERGY, formatAmount, MACROS, round, scaleBy, sum } from '../lib/nutrition'
 
 const WEIGHT_RANGES = [
   { label: '30d', days: 30 },
@@ -83,6 +84,8 @@ const average = computed(() => scaleBy(sum(entries.value.map((entry) => entry.ma
 // Compared like for like: the average of what each of those days was aiming for
 const averageTarget = computed(() => scaleBy(sum(loggedDates.value.map(targetsOn)), 1 / (loggedDays.value || 1)))
 const eaten = computed(() => contributions(entries.value))
+const drinks = computed(() => standardDrinks(totalAlcohol(entries.value)))
+const drinkingDays = computed(() => new Set(entries.value.filter((entry) => entry.alcoholG).map((entry) => entry.date)).size)
 </script>
 
 <template>
@@ -164,6 +167,10 @@ const eaten = computed(() => contributions(entries.value))
       </dl>
 
       <IntakeChart :key="intakeRange" :days="intakeDays" />
+
+      <p v-if="drinks" class="mt-3 border-t border-border pt-3 text-sm">
+        Alcohol: <strong class="tabular-nums">{{ formatAmount(drinks) }}</strong> standard drinks across {{ drinkingDays }} day{{ drinkingDays === 1 ? '' : 's' }}
+      </p>
     </section>
 
     <section class="mb-3 rounded-2xl bg-surface p-4">

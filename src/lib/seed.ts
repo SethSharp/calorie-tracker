@@ -1,5 +1,6 @@
 // Sample data for looking at the charts during development. Loaded only by the dev build.
 // Every row's id starts with SEED_PREFIX, so it can be removed again without touching real data
+import { alcoholGrams, standardDrinks } from './alcohol'
 import { shiftDate, toDateKey } from './date'
 import { db, isLive, type Checkin, type Entry, type Food, type Level, type Macros, type Meal, type Micros, type Slot, type Water, type Weight } from './db'
 import { servingGrams } from './log'
@@ -39,7 +40,12 @@ const FOODS: FoodSeed[] = [
   ['almonds', 'Almonds', 30, { kcal: 579, protein: 21, carbs: 22, fat: 50 }],
   ['whey', 'Whey protein', 30, { kcal: 400, protein: 80, carbs: 8, fat: 6 }, '0000000000017'],
   ['bar', 'Protein bar', 60, { kcal: 380, protein: 30, carbs: 35, fat: 12 }, '0000000000024'],
+  ['ale', 'Craft pale ale 6.5%', 375, { kcal: 52, protein: 0.5, carbs: 4.2, fat: 0 }, '0000000000031'],
+  ['zero', 'Zero beer 0.4%', 375, { kcal: 21, protein: 0.3, carbs: 4.6, fat: 0 }, '0000000000048'],
 ]
+
+// Percent alcohol by volume
+const ABV: Record<string, number> = { ale: 6.5, zero: 0.4 }
 
 const MEALS: [key: string, name: string, servings: number, items: [food: string, grams: number][]][] = [
   ['bowl', 'Chicken rice bowl', 2, [['chicken', 300], ['rice', 400], ['broccoli', 200], ['oil', 20]]],
@@ -95,7 +101,7 @@ export async function seedSampleData() {
   const foods = new Map<string, Food>(
     FOODS.map(([key, name, grams, per100g, barcode]) => [
       key,
-      { id: SEED_PREFIX + key, name, servingGrams: grams, per100g, micros: MICROS[key], barcode, source: barcode ? 'off' : 'manual', updatedAt: now },
+      { id: SEED_PREFIX + key, name, servingGrams: grams, per100g, micros: MICROS[key], abv: ABV[key], barcode, source: barcode ? 'off' : 'manual', updatedAt: now },
     ]),
   )
   const foodsById = new Map([...foods.values()].map((food) => [food.id, food]))
@@ -111,6 +117,7 @@ export async function seedSampleData() {
   const weights: Weight[] = []
   const water: Water[] = []
   const checkins: Checkin[] = []
+  let drinksYesterday = 0
   const checkedInAlready = new Set((await db.checkins.toArray()).filter((checkin) => !checkin.sample).map((checkin) => checkin.date))
   // A real weigh-in wins over a sample one. Earlier sample rows don't count: they're about to be replaced
   const weighedAlready = new Set(
@@ -131,6 +138,14 @@ export async function seedSampleData() {
     // One day with nothing logged, and today only has breakfast so far
     const plates = daysAgo === 9 ? [] : [...pick(BREAKFASTS), ...(daysAgo ? [...pick(LUNCHES), ...pick(DINNERS), ...pick(SNACKS)] : [])]
 
+    // A few craft beers roughly one night in four, the odd zero beer otherwise
+    const night = next()
+
+    if (daysAgo && plates.length && night < 0.25) plates.push(['dinner', 'ale', 1 + Math.floor(next() * 3)])
+    else if (daysAgo && plates.length && night < 0.4) plates.push(['dinner', 'zero', 2])
+
+    const drinksToday = plates.reduce((total, [, key, servings]) => total + standardDrinks(alcoholGrams({ abv: ABV[key] }, 375 * servings) ?? 0), 0)
+
     plates.forEach(([slot, key, servings], index) => {
       const base = { id: `${SEED_PREFIX}entry-${date}-${index}`, date, slot, servings, loggedAt: stamp + index, updatedAt: stamp + index }
       const food = foods.get(key)
@@ -139,7 +154,7 @@ export async function seedSampleData() {
       if (food) {
         const grams = servingGrams(food) * servings
 
-        entries.push({ ...base, foodId: food.id, name: food.name, grams, macros: scale(food.per100g, grams), micros: scaleMicros(food.micros, grams / 100) })
+        entries.push({ ...base, foodId: food.id, name: food.name, grams, macros: scale(food.per100g, grams), micros: scaleMicros(food.micros, grams / 100), alcoholG: alcoholGrams(food, grams) })
       } else if (meal) {
         const factor = servings / meal.servings
         const eaten = portions(meal, foodsById).map(({ food: item, grams }) => ({ item, grams: grams * factor }))
@@ -152,7 +167,8 @@ export async function seedSampleData() {
 
     const glasses = plates.length ? 4 + Math.floor(next() * 7) : 0
 
-    // Sleep drives energy here on purpose, with some noise, so the patterns card has something to find
+    // Sleep lifts energy and last night's drinks drag it down, on purpose and with some noise, so the
+    // patterns card has something to find
     const sleepMinutes = 330 + Math.floor(next() * 13) * 15
     const bedtime = 22 * 60 + Math.floor(next() * 7) * 15
     const clock = (minutes: number) => `${String(Math.floor((minutes % 1440) / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
@@ -165,8 +181,8 @@ export async function seedSampleData() {
       checkins.push({
         id: `checkin-${date}`,
         date,
-        energy: level(rested * 0.8 + next() * 0.3),
-        mood: level(rested * 0.4 + (sunlightMin / 60) * 0.3 + next() * 0.4),
+        energy: level(rested * 0.8 + next() * 0.3 - drinksYesterday * 0.12),
+        mood: level(rested * 0.4 + (sunlightMin / 60) * 0.3 + next() * 0.4 - drinksYesterday * 0.06),
         soreness: level(next()),
         sleepFrom: clock(bedtime),
         sleepTo: clock(bedtime + sleepMinutes),
@@ -175,6 +191,8 @@ export async function seedSampleData() {
         updatedAt: stamp,
       })
     }
+
+    drinksYesterday = drinksToday
 
     for (let glass = 0; glass < glasses; glass++) {
       water.push({ id: `${SEED_PREFIX}water-${date}-${glass}`, date, ml: 250, updatedAt: stamp + glass })

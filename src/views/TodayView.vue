@@ -2,6 +2,7 @@
 import { Droplet, Plus } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import AlcoholCard from '../components/AlcoholCard.vue'
 import CheckinCard from '../components/CheckinCard.vue'
 import DayStrip from '../components/DayStrip.vue'
 import EntryRow from '../components/EntryRow.vue'
@@ -120,6 +121,8 @@ function removeWater() {
   </section>
 
   <MicrosCard v-if="entries.length" :key="date" class="mb-3" :date :entries />
+
+  <AlcoholCard class="mb-3" :entries />
 
   <section class="mb-3 flex items-center gap-3 rounded-2xl bg-surface p-4">
     <Droplet class="size-5 text-water" />

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useLiveQuery } from '../composables/useLiveQuery'
+import { standardDrinks } from '../lib/alcohol'
 import { dayRange, formatDay, shiftDate, toDateKey } from '../lib/date'
 import { db, isLive, type Level } from '../lib/db'
 import { sum } from '../lib/nutrition'
@@ -24,6 +25,10 @@ const facts = useLiveQuery(async (): Promise<DayFacts[]> => {
   const eaten = new Map<string, ReturnType<typeof sum>>()
   for (const entry of entries) eaten.set(entry.date, sum([eaten.get(entry.date) ?? { kcal: 0, protein: 0, carbs: 0, fat: 0 }, entry.macros]))
 
+  // Any day with food logged counts, at zero if there were no drinks: a dry day is data too
+  const alcohol = new Map<string, number>()
+  for (const entry of entries) alcohol.set(entry.date, (alcohol.get(entry.date) ?? 0) + standardDrinks(entry.alcoholG ?? 0))
+
   const drunk = new Map<string, number>()
   for (const glass of water) drunk.set(glass.date, (drunk.get(glass.date) ?? 0) + glass.ml)
 
@@ -38,6 +43,8 @@ const facts = useLiveQuery(async (): Promise<DayFacts[]> => {
       sleep: sleepHours(checkin),
       sunlight: checkin.sunlightMin,
       water: drunk.get(checkin.date),
+      alcohol: alcohol.get(checkin.date),
+      alcoholBefore: alcohol.get(shiftDate(checkin.date, -1)),
       kcal: eaten.get(checkin.date)?.kcal,
       kcalBefore: eaten.get(shiftDate(checkin.date, -1))?.kcal,
       protein: eaten.get(checkin.date)?.protein,
@@ -74,6 +81,7 @@ const byDate = computed(() => new Map(facts.value.map((day) => [day.date, day]))
 const chartDays = computed(() => dayRange(shiftDate(today, -(CHART_DAYS - 1)), today).map((date) => byDate.value.get(date) ?? { date }))
 const mostSleep = computed(() => Math.max(1, ...chartDays.value.map((day) => day.sleep ?? 0)))
 const mostWater = computed(() => Math.max(1, ...chartDays.value.map((day) => day.water ?? 0)))
+const mostAlcohol = computed(() => Math.max(1, ...chartDays.value.map((day) => day.alcohol ?? 0)))
 
 const selected = ref<string>()
 const picked = computed(() => chartDays.value.find((day) => day.date === selected.value))
@@ -91,6 +99,7 @@ const pickedSummary = computed(() => {
     label('soreness', day.soreness)?.toLowerCase(),
     day.sleep && `${formatHours(day.sleep)} sleep`,
     day.water && `${(day.water / 1000).toFixed(1)} L water`,
+    day.alcohol && `${day.alcohol.toFixed(1)} standard drinks`,
   ].filter(Boolean)
 
   return parts.length ? parts.join(', ') : 'nothing logged'
@@ -117,9 +126,10 @@ const pickedSummary = computed(() => {
           <span class="flex h-4 items-center">Soreness</span>
           <span class="flex h-10 items-end">Sleep</span>
           <span class="flex h-10 items-end">Water</span>
+          <span class="flex h-10 items-end">Alcohol</span>
         </div>
 
-        <div class="flex min-w-0 flex-1" role="img" aria-label="Mood, energy, soreness, sleep and water per day">
+        <div class="flex min-w-0 flex-1" role="img" aria-label="Mood, energy, soreness, sleep, water and alcohol per day">
           <button
             v-for="day in chartDays"
             :key="day.date"
@@ -135,6 +145,9 @@ const pickedSummary = computed(() => {
             </span>
             <span class="flex h-10 w-full items-end">
               <span class="w-full rounded-t bg-water" :style="{ height: `${((day.water ?? 0) / mostWater) * 100}%` }" />
+            </span>
+            <span class="flex h-10 w-full items-end">
+              <span class="w-full rounded-t bg-text/70" :style="{ height: `${((day.alcohol ?? 0) / mostAlcohol) * 100}%` }" />
             </span>
           </button>
         </div>
