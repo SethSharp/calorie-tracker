@@ -11,6 +11,8 @@ export interface Profile {
   maintain?: boolean
   goalKg: number
   rateKg: number
+  // The weight last used in the calculator, for when there's no weigh-in to go on
+  weightKg?: number
 }
 
 export const ACTIVITY_LEVELS = [

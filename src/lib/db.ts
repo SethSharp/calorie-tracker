@@ -68,12 +68,25 @@ export interface Water extends Syncable {
 }
 
 export interface Settings extends Syncable {
-  // `kcal` is always the calorie target. The macros only apply when `split` is manual
+  // The manual numbers: `kcal` unless `autoCalories` is on, the macros only when `split` is manual
   targets: Macros
+  // Work the calories out each day from `profile` and that day's weight
+  autoCalories?: boolean
   // Auto (the default) derives the macros from calories and the current weight trend
   split?: 'auto' | 'manual'
   highProtein?: boolean
   waterMl: number
+  profile?: Profile
+}
+
+// The target settings from `date` onwards. Past days keep the targets they had, so raising calories
+// today never makes last month look like undershooting
+export interface TargetChange extends Syncable {
+  date: string
+  targets: Macros
+  autoCalories?: boolean
+  split?: 'auto' | 'manual'
+  highProtein?: boolean
   profile?: Profile
 }
 
@@ -93,6 +106,7 @@ export const db = new Dexie('calorie-tracker') as Dexie & {
   weights: EntityTable<Weight, 'id'>
   water: EntityTable<Water, 'id'>
   settings: EntityTable<Settings, 'id'>
+  targetHistory: EntityTable<TargetChange, 'id'>
 }
 
 const STORES = {
@@ -118,6 +132,8 @@ db.version(2)
       }),
   )
 
+
+db.version(3).stores({ ...STORES, targetHistory: 'id, date, updatedAt' })
 
 export const newId = () => crypto.randomUUID()
 

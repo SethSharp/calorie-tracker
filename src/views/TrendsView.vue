@@ -3,7 +3,6 @@ import { computed, ref } from 'vue'
 import IntakeChart from '../components/IntakeChart.vue'
 import MacroBreakdown from '../components/MacroBreakdown.vue'
 import WeightChart from '../components/WeightChart.vue'
-import WeightQuick from '../components/WeightQuick.vue'
 import { useLiveQuery } from '../composables/useLiveQuery'
 import { useTargets } from '../composables/useTargets'
 import { useWeights } from '../composables/useWeights'
@@ -21,7 +20,7 @@ const WEIGHT_RANGES = [
 const INTAKE_RANGES = [7, 30]
 
 const today = toDateKey()
-const targets = useTargets()
+const { targetsOn } = useTargets()
 const { weights, trend, latest } = useWeights()
 
 const weightRange = ref<number | undefined>(30)
@@ -71,12 +70,16 @@ const intakeDays = computed(() =>
   dayRange(intakeStart.value, today).map((date) => ({
     date,
     kcal: sum(entries.value.filter((entry) => entry.date === date).map((entry) => entry.macros)).kcal,
+    target: targetsOn(date).kcal,
   })),
 )
 
 // Averages only count days with something logged, so a skipped day doesn't read as a fast
-const loggedDays = computed(() => new Set(entries.value.map((entry) => entry.date)).size)
+const loggedDates = computed(() => [...new Set(entries.value.map((entry) => entry.date))])
+const loggedDays = computed(() => loggedDates.value.length)
 const average = computed(() => scaleBy(sum(entries.value.map((entry) => entry.macros)), 1 / (loggedDays.value || 1)))
+// Compared like for like: the average of what each of those days was aiming for
+const averageTarget = computed(() => scaleBy(sum(loggedDates.value.map(targetsOn)), 1 / (loggedDays.value || 1)))
 const eaten = computed(() => contributions(entries.value))
 </script>
 
@@ -84,8 +87,6 @@ const eaten = computed(() => contributions(entries.value))
   <h1 class="mb-4 text-lg font-semibold">Trends</h1>
 
   <h2 class="mb-2 text-xs font-medium tracking-wide text-muted uppercase">Weight</h2>
-
-  <WeightQuick class="mb-3" :date="today" />
 
   <section v-if="latest" class="mb-3 rounded-2xl bg-surface p-4">
     <div class="mb-3 flex items-end justify-between">
@@ -116,6 +117,8 @@ const eaten = computed(() => contributions(entries.value))
       </div>
     </dl>
   </section>
+
+  <p v-else class="mb-3 rounded-2xl bg-surface p-6 text-center text-sm text-muted">Log your weight on the Today tab and the trend starts here.</p>
 
   <ul v-if="recent.length" class="mb-6 divide-y divide-border rounded-2xl bg-surface px-4">
     <li v-for="point in recent" :key="point.date" class="flex items-center justify-between py-2.5 text-sm">
@@ -154,11 +157,11 @@ const eaten = computed(() => contributions(entries.value))
           <dt class="flex items-center justify-center gap-1 text-xs text-muted">
             <span class="size-2 rounded-full" :class="stat.colour" />{{ stat.label }}
           </dt>
-          <dd class="text-[10px] tabular-nums text-muted">of {{ targets[stat.key] }}</dd>
+          <dd class="text-[10px] tabular-nums text-muted">of {{ round(averageTarget[stat.key]) }}</dd>
         </div>
       </dl>
 
-      <IntakeChart :key="intakeRange" :days="intakeDays" :target="targets.kcal" />
+      <IntakeChart :key="intakeRange" :days="intakeDays" />
     </section>
 
     <section class="rounded-2xl bg-surface p-4">
