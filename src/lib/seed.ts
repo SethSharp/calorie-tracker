@@ -1,15 +1,28 @@
 // Sample data for looking at the charts during development. Loaded only by the dev build.
 // Every row's id starts with SEED_PREFIX, so it can be removed again without touching real data
 import { shiftDate, toDateKey } from './date'
-import { db, isLive, type Entry, type Food, type Macros, type Meal, type Slot, type Water, type Weight } from './db'
+import { db, isLive, type Checkin, type Entry, type Food, type Level, type Macros, type Meal, type Micros, type Slot, type Water, type Weight } from './db'
 import { servingGrams } from './log'
 import { portions } from './meals'
+import { scaleMicros, sumMicros } from './micros'
 import { scale, sum } from './nutrition'
 
 const SEED_PREFIX = 'seed-'
 const DAYS = 25
 
 type FoodSeed = [key: string, name: string, servingGrams: number, per100g: Macros, barcode?: string]
+
+// Per 100g, for the whole foods where the figures are well known
+const MICROS: Record<string, Micros> = {
+  oats: { ironMg: 4.3 },
+  eggs: { ironMg: 1.8, vitaminDUg: 2 },
+  mince: { ironMg: 2.6 },
+  chicken: { ironMg: 0.7 },
+  bread: { ironMg: 2.5 },
+  almonds: { ironMg: 3.7 },
+  banana: { ironMg: 0.3, vitaminCMg: 8.7 },
+  broccoli: { ironMg: 0.7, vitaminCMg: 89 },
+}
 
 const FOODS: FoodSeed[] = [
   ['chicken', 'Chicken breast', 150, { kcal: 165, protein: 31, carbs: 0, fat: 3.6 }],
@@ -82,7 +95,7 @@ export async function seedSampleData() {
   const foods = new Map<string, Food>(
     FOODS.map(([key, name, grams, per100g, barcode]) => [
       key,
-      { id: SEED_PREFIX + key, name, servingGrams: grams, per100g, barcode, source: barcode ? 'off' : 'manual', updatedAt: now },
+      { id: SEED_PREFIX + key, name, servingGrams: grams, per100g, micros: MICROS[key], barcode, source: barcode ? 'off' : 'manual', updatedAt: now },
     ]),
   )
   const foodsById = new Map([...foods.values()].map((food) => [food.id, food]))
@@ -97,6 +110,8 @@ export async function seedSampleData() {
   const entries: Entry[] = []
   const weights: Weight[] = []
   const water: Water[] = []
+  const checkins: Checkin[] = []
+  const checkedInAlready = new Set((await db.checkins.toArray()).filter((checkin) => !checkin.sample).map((checkin) => checkin.date))
   // A real weigh-in wins over a sample one. Earlier sample rows don't count: they're about to be replaced
   const weighedAlready = new Set(
     (await db.weights.toArray()).filter((weight) => isLive(weight) && !weight.id.startsWith(SEED_PREFIX)).map((weight) => weight.date),
@@ -124,21 +139,42 @@ export async function seedSampleData() {
       if (food) {
         const grams = servingGrams(food) * servings
 
-        entries.push({ ...base, foodId: food.id, name: food.name, grams, macros: scale(food.per100g, grams) })
+        entries.push({ ...base, foodId: food.id, name: food.name, grams, macros: scale(food.per100g, grams), micros: scaleMicros(food.micros, grams / 100) })
       } else if (meal) {
         const factor = servings / meal.servings
-        const items = portions(meal, foodsById).map(({ food: item, grams }) => ({
-          foodId: item.id,
-          name: item.name,
-          grams: grams * factor,
-          macros: scale(item.per100g, grams * factor),
-        }))
+        const eaten = portions(meal, foodsById).map(({ food: item, grams }) => ({ item, grams: grams * factor }))
+        const items = eaten.map(({ item, grams }) => ({ foodId: item.id, name: item.name, grams, macros: scale(item.per100g, grams) }))
+        const micros = sumMicros(eaten.map(({ item, grams }) => scaleMicros(item.micros, grams / 100)))
 
-        entries.push({ ...base, mealId: meal.id, name: meal.name, items, macros: sum(items.map((item) => item.macros)) })
+        entries.push({ ...base, mealId: meal.id, name: meal.name, items, macros: sum(items.map((item) => item.macros)), micros })
       }
     })
 
     const glasses = plates.length ? 4 + Math.floor(next() * 7) : 0
+
+    // Sleep drives energy here on purpose, with some noise, so the patterns card has something to find
+    const sleepMinutes = 330 + Math.floor(next() * 13) * 15
+    const bedtime = 22 * 60 + Math.floor(next() * 7) * 15
+    const clock = (minutes: number) => `${String(Math.floor((minutes % 1440) / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+    const level = (score: number): Level => (score > 0.66 ? 3 : score > 0.33 ? 2 : 1)
+    const rested = (sleepMinutes - 330) / 180
+    const sunlightMin = Math.floor(next() * 5) * 15
+
+    // A real check-in is never overwritten, and one day is left blank
+    if (daysAgo !== 16 && !checkedInAlready.has(date)) {
+      checkins.push({
+        id: `checkin-${date}`,
+        date,
+        energy: level(rested * 0.8 + next() * 0.3),
+        mood: level(rested * 0.4 + (sunlightMin / 60) * 0.3 + next() * 0.4),
+        soreness: level(next()),
+        sleepFrom: clock(bedtime),
+        sleepTo: clock(bedtime + sleepMinutes),
+        sunlightMin: sunlightMin || undefined,
+        sample: true,
+        updatedAt: stamp,
+      })
+    }
 
     for (let glass = 0; glass < glasses; glass++) {
       water.push({ id: `${SEED_PREFIX}water-${date}-${glass}`, date, ml: 250, updatedAt: stamp + glass })
@@ -146,20 +182,22 @@ export async function seedSampleData() {
   }
 
   // bulkPut, so seeding twice refreshes the sample instead of doubling it
-  await db.transaction('rw', [db.foods, db.meals, db.entries, db.weights, db.water], async () => {
+  await db.transaction('rw', [db.foods, db.meals, db.entries, db.weights, db.water, db.checkins], async () => {
     await clearSampleData()
     await db.foods.bulkPut([...foods.values()])
     await db.meals.bulkPut([...meals.values()])
     await db.entries.bulkPut(entries)
     await db.weights.bulkPut(weights)
     await db.water.bulkPut(water)
+    await db.checkins.bulkPut(checkins)
   })
 
   return { days: DAYS, entries: entries.length, weights: weights.length }
 }
 
-export function clearSampleData() {
-  return Promise.all(
+export async function clearSampleData() {
+  await Promise.all(
     [db.foods, db.meals, db.entries, db.weights, db.water].map((table) => table.where('id').startsWith(SEED_PREFIX).delete()),
   )
+  await db.checkins.filter((checkin) => !!checkin.sample).delete()
 }
