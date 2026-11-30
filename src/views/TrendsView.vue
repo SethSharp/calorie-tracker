@@ -1,0 +1,171 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import IntakeChart from '../components/IntakeChart.vue'
+import MacroBreakdown from '../components/MacroBreakdown.vue'
+import WeightChart from '../components/WeightChart.vue'
+import WeightQuick from '../components/WeightQuick.vue'
+import { useLiveQuery } from '../composables/useLiveQuery'
+import { useTargets } from '../composables/useTargets'
+import { useWeights } from '../composables/useWeights'
+import { dayRange, formatDay, shiftDate, toDateKey } from '../lib/date'
+import { db, isLive, tombstone } from '../lib/db'
+import { contributions } from '../lib/log'
+import { ENERGY, MACROS, round, scaleBy, sum } from '../lib/nutrition'
+
+const WEIGHT_RANGES = [
+  { label: '30d', days: 30 },
+  { label: '90d', days: 90 },
+  { label: 'All', days: undefined },
+]
+
+const INTAKE_RANGES = [7, 30]
+
+const today = toDateKey()
+const targets = useTargets()
+const { weights, trend, latest } = useWeights()
+
+const weightRange = ref<number | undefined>(30)
+const visible = computed(() => {
+  const days = weightRange.value
+
+  return days ? trend.value.filter((point) => point.date >= shiftDate(today, -days)) : trend.value
+})
+
+// Change in the smoothed trend, not the raw scale reading, so a salty dinner doesn't count
+function changeSince(days: number) {
+  const then = trend.value.findLast((point) => point.date <= shiftDate(today, -days))
+
+  return latest.value && then ? latest.value.trend - then.trend : undefined
+}
+
+const weightStats = computed(() => {
+  const first = trend.value[0]
+
+  return [
+    { label: '7 days', change: changeSince(7) },
+    { label: '30 days', change: changeSince(30) },
+    { label: 'Since start', change: latest.value && first && first !== latest.value ? latest.value.trend - first.trend : undefined },
+  ]
+})
+
+const signed = (kg: number) => `${kg > 0 ? '+' : ''}${kg.toFixed(1)}`
+
+const recent = computed(() => [...trend.value].reverse().slice(0, 14))
+
+function removeWeight(date: string) {
+  const weight = weights.value.find((w) => w.date === date)
+
+  if (weight) db.weights.update(weight.id, tombstone())
+}
+
+const intakeRange = ref(7)
+const intakeStart = computed(() => shiftDate(today, -(intakeRange.value - 1)))
+
+const entries = useLiveQuery(
+  () => db.entries.where('date').between(intakeStart.value, today, true, true).filter(isLive).toArray(),
+  [],
+  intakeStart,
+)
+
+const intakeDays = computed(() =>
+  dayRange(intakeStart.value, today).map((date) => ({
+    date,
+    kcal: sum(entries.value.filter((entry) => entry.date === date).map((entry) => entry.macros)).kcal,
+  })),
+)
+
+// Averages only count days with something logged, so a skipped day doesn't read as a fast
+const loggedDays = computed(() => new Set(entries.value.map((entry) => entry.date)).size)
+const average = computed(() => scaleBy(sum(entries.value.map((entry) => entry.macros)), 1 / (loggedDays.value || 1)))
+const eaten = computed(() => contributions(entries.value))
+</script>
+
+<template>
+  <h1 class="mb-4 text-lg font-semibold">Trends</h1>
+
+  <h2 class="mb-2 text-xs font-medium tracking-wide text-muted uppercase">Weight</h2>
+
+  <WeightQuick class="mb-3" :date="today" />
+
+  <section v-if="latest" class="mb-3 rounded-2xl bg-surface p-4">
+    <div class="mb-3 flex items-end justify-between">
+      <div>
+        <div class="text-3xl font-bold tabular-nums">{{ latest.trend.toFixed(1) }}<span class="text-base font-normal text-muted"> kg</span></div>
+        <div class="text-sm text-muted">smoothed trend</div>
+      </div>
+      <div class="flex gap-1">
+        <button
+          v-for="option in WEIGHT_RANGES"
+          :key="option.label"
+          class="rounded-md px-2 py-1 text-xs"
+          :class="weightRange === option.days ? 'bg-accent-soft text-accent' : 'text-muted'"
+          @click="weightRange = option.days"
+        >
+          {{ option.label }}
+        </button>
+      </div>
+    </div>
+
+    <WeightChart v-if="visible.length > 1" :points="visible" />
+    <p v-else class="py-6 text-center text-sm text-muted">A couple more weigh-ins and the trend appears.</p>
+
+    <dl class="mt-3 grid grid-cols-3 gap-2 text-center">
+      <div v-for="stat in weightStats" :key="stat.label" class="rounded-lg bg-bg px-1 py-2">
+        <dd class="font-semibold tabular-nums">{{ stat.change === undefined ? '-' : `${signed(stat.change)} kg` }}</dd>
+        <dt class="text-xs text-muted">{{ stat.label }}</dt>
+      </div>
+    </dl>
+  </section>
+
+  <ul v-if="recent.length" class="mb-6 divide-y divide-border rounded-2xl bg-surface px-4">
+    <li v-for="point in recent" :key="point.date" class="flex items-center justify-between py-2.5 text-sm">
+      <span>{{ formatDay(point.date) }}</span>
+      <span class="flex items-center gap-3 tabular-nums">
+        {{ point.kg.toFixed(1) }} kg
+        <button class="text-xs text-danger" @click="removeWeight(point.date)">Delete</button>
+      </span>
+    </li>
+  </ul>
+
+  <div class="mb-2 flex items-center justify-between">
+    <h2 class="text-xs font-medium tracking-wide text-muted uppercase">Eating</h2>
+    <div class="flex gap-1">
+      <button
+        v-for="days in INTAKE_RANGES"
+        :key="days"
+        class="rounded-md px-2 py-1 text-xs"
+        :class="intakeRange === days ? 'bg-accent-soft text-accent' : 'text-muted'"
+        @click="intakeRange = days"
+      >
+        {{ days }}d
+      </button>
+    </div>
+  </div>
+
+  <template v-if="loggedDays">
+    <section class="mb-3 rounded-2xl bg-surface p-4">
+      <h3 class="mb-3 font-medium">
+        Daily average <span class="text-sm font-normal text-muted">over {{ loggedDays }} logged day{{ loggedDays === 1 ? '' : 's' }}</span>
+      </h3>
+
+      <dl class="mb-4 grid grid-cols-4 gap-2 text-center">
+        <div v-for="stat in [ENERGY, ...MACROS]" :key="stat.key">
+          <dd class="font-semibold tabular-nums">{{ round(average[stat.key]) }}{{ stat.key === 'kcal' ? '' : 'g' }}</dd>
+          <dt class="flex items-center justify-center gap-1 text-xs text-muted">
+            <span class="size-2 rounded-full" :class="stat.colour" />{{ stat.label }}
+          </dt>
+          <dd class="text-[10px] tabular-nums text-muted">of {{ targets[stat.key] }}</dd>
+        </div>
+      </dl>
+
+      <IntakeChart :key="intakeRange" :days="intakeDays" :target="targets.kcal" />
+    </section>
+
+    <section class="rounded-2xl bg-surface p-4">
+      <h3 class="mb-3 font-medium">Top foods by macro</h3>
+      <MacroBreakdown :items="eaten" />
+    </section>
+  </template>
+
+  <p v-else class="rounded-2xl bg-surface p-6 text-center text-sm text-muted">Nothing logged in the last {{ intakeRange }} days.</p>
+</template>

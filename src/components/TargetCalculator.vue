@@ -1,32 +1,36 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useLiveQuery } from '../composables/useLiveQuery'
 import { useSettings } from '../composables/useSettings'
-import { db, isLive, SETTINGS_ID } from '../lib/db'
-import { ACTIVITY_LEVELS, calculateTargets, type Profile } from '../lib/targets'
-import { weightTrend } from '../lib/trend'
+import { useWeights } from '../composables/useWeights'
+import { db, SETTINGS_ID } from '../lib/db'
+import { ACTIVITY_LEVELS, calculateCalories, type Profile } from '../lib/targets'
 
 const RATES = [0.25, 0.5, 0.75]
 
+const GOALS = [
+  { maintain: true, label: 'Maintain' },
+  { maintain: false, label: 'Reach a goal weight' },
+]
+
 const settings = useSettings()
-const weights = useLiveQuery(() => db.weights.filter(isLive).toArray(), [])
-const latestTrend = computed(() => weightTrend(weights.value).at(-1)?.trend)
+const { latest } = useWeights()
 
 const weightKg = ref<number>()
-const profile = ref<Profile>({ sex: 'male', birthYear: 1995, heightCm: 178, activity: 1.375, goalKg: 0, rateKg: 0.25 })
+const profile = ref<Profile>({ sex: 'male', birthYear: 1995, heightCm: 178, activity: 1.375, maintain: true, goalKg: 0, rateKg: 0.25 })
 
 // Prefill from the stored profile and the weight trend once Dexie has loaded them
 watch(
-  [settings, latestTrend],
-  ([value, trend]) => {
-    if (value.profile) profile.value = { ...value.profile }
-    if (trend && !weightKg.value) weightKg.value = Math.round(trend * 10) / 10
+  [settings, latest],
+  ([value, point]) => {
+    // Profiles saved before the maintain option were all working towards a goal weight
+    if (value.profile) profile.value = { maintain: false, ...value.profile }
+    if (point && !weightKg.value) weightKg.value = Math.round(point.trend * 10) / 10
     if (!profile.value.goalKg && weightKg.value) profile.value.goalKg = weightKg.value
   },
   { immediate: true },
 )
 
-const result = computed(() => (weightKg.value && profile.value.goalKg ? calculateTargets(profile.value, weightKg.value) : undefined))
+const result = computed(() => (weightKg.value && (profile.value.maintain || profile.value.goalKg) ? calculateCalories(profile.value, weightKg.value) : undefined))
 
 const summary = computed(() => {
   if (!result.value) return ''
@@ -36,13 +40,20 @@ const summary = computed(() => {
 
   return direction
     ? `${verb} ${profile.value.rateKg} kg a week, about ${weeks} weeks to goal. Maintenance is roughly ${maintenance} kcal.`
-    : `Maintain. Maintenance is roughly ${maintenance} kcal.`
+    : `Holds your weight where it is. Raise or lower it if the trend drifts over a few weeks.`
 })
 
 const applied = ref(false)
 
+// Only the calories change. The macro split above carries on as it's set
 async function apply() {
-  await db.settings.put({ ...settings.value, id: SETTINGS_ID, targets: result.value!.targets, profile: { ...profile.value }, updatedAt: Date.now() })
+  await db.settings.put({
+    ...settings.value,
+    id: SETTINGS_ID,
+    targets: { ...settings.value.targets, kcal: result.value!.kcal },
+    profile: { ...profile.value },
+    updatedAt: Date.now(),
+  })
   applied.value = true
   setTimeout(() => (applied.value = false), 2000)
 }
@@ -51,8 +62,8 @@ async function apply() {
 <template>
   <section class="grid gap-3 rounded-2xl bg-surface p-4">
     <div>
-      <h2 class="font-medium">Calculate targets</h2>
-      <p class="text-sm text-muted">A starting estimate. Adjust once a few weeks of weight trend show what's really happening.</p>
+      <h2 class="font-medium">Not sure about calories?</h2>
+      <p class="text-sm text-muted">A starting estimate from your size and activity. Adjust once a few weeks of weight trend show what's really happening.</p>
     </div>
 
     <div class="grid grid-cols-2 gap-2">
@@ -65,6 +76,20 @@ async function apply() {
         @click="profile.sex = sex"
       >
         {{ sex }}
+      </button>
+    </div>
+
+    <div class="grid grid-cols-2 gap-2">
+      <button
+        v-for="goal in GOALS"
+        :key="goal.label"
+        type="button"
+        class="rounded-lg border py-2 text-sm"
+        :class="!!profile.maintain === goal.maintain ? 'border-accent bg-accent-soft text-accent' : 'border-border'"
+        :aria-pressed="!!profile.maintain === goal.maintain"
+        @click="profile.maintain = goal.maintain"
+      >
+        {{ goal.label }}
       </button>
     </div>
 
@@ -81,7 +106,7 @@ async function apply() {
         <span class="text-muted">Current weight (kg)</span>
         <input v-model.number="weightKg" type="number" inputmode="decimal" step="any" />
       </label>
-      <label class="grid min-w-0 gap-1 text-sm">
+      <label v-if="!profile.maintain" class="grid min-w-0 gap-1 text-sm">
         <span class="text-muted">Goal weight (kg)</span>
         <input v-model.number="profile.goalKg" type="number" inputmode="decimal" step="any" />
       </label>
@@ -122,15 +147,12 @@ async function apply() {
     </div>
 
     <template v-if="result">
-      <div class="grid grid-cols-4 gap-2 rounded-lg bg-bg p-3 text-center text-sm tabular-nums">
-        <div><div class="font-semibold">{{ result.targets.kcal }}</div><div class="text-xs text-muted">kcal</div></div>
-        <div><div class="font-semibold">{{ result.targets.protein }}g</div><div class="text-xs text-protein">protein</div></div>
-        <div><div class="font-semibold">{{ result.targets.carbs }}g</div><div class="text-xs text-carbs">carbs</div></div>
-        <div><div class="font-semibold">{{ result.targets.fat }}g</div><div class="text-xs text-fat">fat</div></div>
+      <div class="rounded-lg bg-bg p-3 text-center tabular-nums">
+        <span class="text-xl font-semibold">{{ result.kcal }}</span> <span class="text-sm text-muted">kcal a day</span>
       </div>
       <p class="text-sm text-muted">{{ summary }}</p>
       <button type="button" class="rounded-lg bg-accent py-2.5 font-medium text-bg" @click="apply">
-        {{ applied ? 'Applied' : 'Use these targets' }}
+        {{ applied ? 'Applied' : 'Use these calories' }}
       </button>
     </template>
   </section>

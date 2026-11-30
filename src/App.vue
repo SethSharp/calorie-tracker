@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Apple, House, Scale, ScanBarcode, Settings } from 'lucide-vue-next'
+import { Apple, ChartLine, House, ScanBarcode, Settings } from 'lucide-vue-next'
 import { useRegisterSW } from 'virtual:pwa-register/vue'
 
 const { needRefresh, updateServiceWorker } = useRegisterSW()
@@ -8,7 +8,7 @@ const tabs = [
   { to: '/', label: 'Today', icon: House },
   { to: '/foods', label: 'Foods', icon: Apple },
   { to: '/scan', label: 'Scan', icon: ScanBarcode, primary: true },
-  { to: '/weight', label: 'Weight', icon: Scale },
+  { to: '/trends', label: 'Trends', icon: ChartLine },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
 </script>

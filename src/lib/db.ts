@@ -26,19 +26,35 @@ export interface Food extends Syncable {
 
 export interface Meal extends Syncable {
   name: string
+  // How many servings the whole recipe makes. Logging adds one of them
+  servings: number
   items: { foodId: string; grams: number }[]
 }
 
 export type Slot = 'breakfast' | 'lunch' | 'dinner' | 'snack'
 
+// A logged meal's foods at the amounts eaten, so analytics can still see what was in it
+export interface EntryItem {
+  foodId: string
+  name: string
+  grams: number
+  macros: Macros
+}
+
 export interface Entry extends Syncable {
   date: string
   slot: Slot
   foodId?: string
+  mealId?: string
   name: string
+  // Servings eaten. Adjusting it on the day rescales this entry only, never the food or meal
+  servings?: number
   grams?: number
   // Snapshot at log time, so editing a food never rewrites history
   macros: Macros
+  items?: EntryItem[]
+  // Keeps the day's order stable when an entry is edited later
+  loggedAt?: number
 }
 
 export interface Weight extends Syncable {
@@ -52,7 +68,11 @@ export interface Water extends Syncable {
 }
 
 export interface Settings extends Syncable {
+  // `kcal` is always the calorie target. The macros only apply when `split` is manual
   targets: Macros
+  // Auto (the default) derives the macros from calories and the current weight trend
+  split?: 'auto' | 'manual'
+  highProtein?: boolean
   waterMl: number
   profile?: Profile
 }
@@ -62,7 +82,7 @@ export const SETTINGS_ID = 'settings'
 export const DEFAULT_SETTINGS: Settings = {
   id: SETTINGS_ID,
   updatedAt: 0,
-  targets: { kcal: 2000, protein: 150, carbs: 200, fat: 70 },
+  targets: { kcal: 2400, protein: 150, carbs: 300, fat: 67 },
   waterMl: 2500,
 }
 
@@ -75,14 +95,28 @@ export const db = new Dexie('calorie-tracker') as Dexie & {
   settings: EntityTable<Settings, 'id'>
 }
 
-db.version(1).stores({
+const STORES = {
   foods: 'id, barcode, name, updatedAt',
   meals: 'id, updatedAt',
   entries: 'id, date, foodId, updatedAt',
   weights: 'id, date, updatedAt',
   water: 'id, date, updatedAt',
   settings: 'id',
-})
+}
+
+db.version(1).stores(STORES)
+
+// Meals gained a serving count. Existing ones were logged whole, so they make one serving
+db.version(2)
+  .stores(STORES)
+  .upgrade((tx) =>
+    tx
+      .table('meals')
+      .toCollection()
+      .modify((meal) => {
+        meal.servings ??= 1
+      }),
+  )
 
 
 export const newId = () => crypto.randomUUID()
