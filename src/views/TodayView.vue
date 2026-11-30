@@ -91,8 +91,6 @@ function removeWater() {
     </div>
   </section>
 
-  <CheckinCard v-if="date <= today" :key="date" class="mb-4" :date />
-
   <section v-for="slot in bySlot" :key="slot.key" class="mb-3 rounded-2xl bg-surface p-4">
     <div class="flex items-center justify-between gap-3">
       <div class="min-w-0">
@@ -139,5 +137,8 @@ function removeWater() {
     <button class="rounded-lg bg-water px-3 py-2 text-sm font-medium text-bg" @click="addWater">+{{ GLASS_ML }}</button>
   </section>
 
-  <WeightQuick v-if="date <= today" :key="date" :date />
+  <template v-if="date <= today">
+    <WeightQuick :key="`weight-${date}`" class="mb-3" :date />
+    <CheckinCard :key="`checkin-${date}`" :date />
+  </template>
 </template>
