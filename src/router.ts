@@ -11,7 +11,9 @@ export const router = createRouter({
     { path: '/foods/:id', name: 'food-edit', component: () => import('./views/FoodFormView.vue'), props: true },
     { path: '/meals/new', name: 'meal-new', component: () => import('./views/MealFormView.vue') },
     { path: '/meals/:id', name: 'meal-edit', component: () => import('./views/MealFormView.vue'), props: true },
-    { path: '/weight', name: 'weight', component: () => import('./views/WeightView.vue') },
+    { path: '/trends', name: 'trends', component: () => import('./views/TrendsView.vue') },
+    // Old installs may still have the previous tab's URL open
+    { path: '/weight', redirect: '/trends' },
     { path: '/settings', name: 'settings', component: () => import('./views/SettingsView.vue') },
   ],
 })

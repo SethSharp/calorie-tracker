@@ -3,7 +3,9 @@ import { ArrowLeft, LoaderCircle } from 'lucide-vue-next'
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MacroFields from '../components/MacroFields.vue'
-import { db, newId, tombstone, type Macros } from '../lib/db'
+import { toDateKey } from '../lib/date'
+import { db, newId, tombstone, type Food, type Macros, type Slot } from '../lib/db'
+import { logFood, slotForNow } from '../lib/log'
 import { kjToKcal, round, ZERO } from '../lib/nutrition'
 import { lookupBarcode } from '../lib/openFoodFacts'
 
@@ -71,11 +73,17 @@ async function save() {
     return router.back()
   }
 
-  const id = newId()
-  await db.foods.add({ id, barcode, source: lookup.value === 'found' ? 'off' : 'manual', ...values })
+  const food: Food = { id: newId(), barcode, source: lookup.value === 'found' ? 'off' : 'manual', ...values }
+  await db.foods.add(food)
 
+  // Created while logging, so log one serving and go back with it ready to adjust
   if (route.query.return === 'add') {
-    return router.replace({ name: 'add', query: { date: route.query.date, slot: route.query.slot, food: id } })
+    const date = (route.query.date as string | undefined) ?? toDateKey()
+    const slot = (route.query.slot as Slot | undefined) ?? slotForNow()
+
+    await logFood(food, date, slot)
+
+    return router.replace({ name: 'add', query: { date, slot } })
   }
 
   router.back()
@@ -112,8 +120,9 @@ async function remove() {
         <input v-model="form.brand" />
       </label>
       <label class="grid gap-1 text-sm">
-        <span class="text-muted">Serving size (g, optional)</span>
-        <input v-model.number="form.servingGrams" type="number" step="any" inputmode="decimal" min="0" />
+        <span class="text-muted">Serving size (g)</span>
+        <input v-model.number="form.servingGrams" type="number" step="any" inputmode="decimal" min="0" placeholder="100" />
+        <span class="text-xs text-muted">Logging adds one serving at a time. Left blank, a serving is 100g.</span>
       </label>
     </section>
 

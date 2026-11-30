@@ -24,6 +24,16 @@ export function formatDay(key: string): string {
 
   if (key === today) return 'Today'
   if (key === shiftDate(today, -1)) return 'Yesterday'
+  if (key === shiftDate(today, 1)) return 'Tomorrow'
 
   return fromDateKey(key).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' })
+}
+
+// Every day key from start to end, inclusive
+export function dayRange(start: string, end: string): string[] {
+  const days: string[] = []
+
+  for (let key = start; key <= end; key = shiftDate(key, 1)) days.push(key)
+
+  return days
 }

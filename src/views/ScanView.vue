@@ -2,7 +2,9 @@
 import { ArrowLeft } from 'lucide-vue-next'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { db, isLive } from '../lib/db'
+import { toDateKey } from '../lib/date'
+import { db, isLive, type Slot } from '../lib/db'
+import { logFood, slotForNow } from '../lib/log'
 import { detector } from '../lib/scanner'
 
 const SCAN_INTERVAL_MS = 150
@@ -25,11 +27,17 @@ async function onDetected(barcode: string) {
   stop()
   navigator.vibrate?.(50)
 
-  const { date, slot } = route.query
+  // Opened from the tab bar there's no day or slot in the URL, so it's now
+  const date = (route.query.date as string | undefined) ?? toDateKey()
+  const slot = (route.query.slot as Slot | undefined) ?? slotForNow()
   const known = await db.foods.where('barcode').equals(barcode).filter(isLive).first()
 
-  // Seen it before: straight to the portion picker, no network
-  if (known) return router.replace({ name: 'add', query: { date, slot, food: known.id } })
+  // Seen it before: one serving goes straight in, no network, and Add shows it ready to adjust
+  if (known) {
+    await logFood(known, date, slot)
+
+    return router.replace({ name: 'add', query: { date, slot } })
+  }
 
   // New: the food form looks it up on Open Food Facts for review before saving
   router.replace({ name: 'food-new', query: { return: 'add', date, slot, barcode } })
