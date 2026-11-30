@@ -2,10 +2,12 @@
 import { Droplet, Plus } from 'lucide-vue-next'
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import CheckinCard from '../components/CheckinCard.vue'
 import DayStrip from '../components/DayStrip.vue'
 import EntryRow from '../components/EntryRow.vue'
 import MacroBreakdown from '../components/MacroBreakdown.vue'
 import MacroLine from '../components/MacroLine.vue'
+import MicrosCard from '../components/MicrosCard.vue'
 import ProgressBar from '../components/ProgressBar.vue'
 import WeightQuick from '../components/WeightQuick.vue'
 import { useLiveQuery } from '../composables/useLiveQuery'
@@ -89,6 +91,8 @@ function removeWater() {
     </div>
   </section>
 
+  <CheckinCard v-if="date <= today" :key="date" class="mb-4" :date />
+
   <section v-for="slot in bySlot" :key="slot.key" class="mb-3 rounded-2xl bg-surface p-4">
     <div class="flex items-center justify-between gap-3">
       <div class="min-w-0">
@@ -116,6 +120,8 @@ function removeWater() {
     <h2 class="mb-3 font-medium">Where it came from</h2>
     <MacroBreakdown :key="date" :items="eaten" />
   </section>
+
+  <MicrosCard v-if="entries.length" :key="date" class="mb-3" :date :entries />
 
   <section class="mb-3 flex items-center gap-3 rounded-2xl bg-surface p-4">
     <Droplet class="size-5 text-water" />

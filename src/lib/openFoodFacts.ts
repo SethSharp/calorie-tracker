@@ -1,4 +1,5 @@
-import type { Macros } from './db'
+import type { Macros, Micros } from './db'
+import { cleanMicros, MICROS } from './micros'
 import { kjToKcal } from './nutrition'
 
 export interface OffProduct {
@@ -6,6 +7,7 @@ export interface OffProduct {
   brand?: string
   servingGrams?: number
   per100g: Macros
+  micros?: Micros
 }
 
 interface OffResponse {
@@ -41,6 +43,10 @@ export async function lookupBarcode(barcode: string): Promise<OffProduct | undef
     name: product.product_name_en || product.product_name || '',
     brand: product.brands?.split(',')[0]?.trim() || undefined,
     servingGrams: Number(product.serving_quantity) || undefined,
+    // Only there when someone has entered them, which is mostly fortified products
+    micros: cleanMicros(
+      Object.fromEntries(MICROS.map((micro) => [micro.key, n[micro.offKey] === undefined ? undefined : Number(n[micro.offKey]) * micro.perGram])),
+    ),
     per100g: {
       kcal: Math.round(kcal),
       protein: n['proteins_100g'] ?? 0,

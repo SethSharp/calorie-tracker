@@ -8,6 +8,13 @@ export interface Macros {
   fat: number
 }
 
+// Vitamins and minerals, where the label or Open Food Facts has them. Most foods won't
+export interface Micros {
+  ironMg?: number
+  vitaminCMg?: number
+  vitaminDUg?: number
+}
+
 // Every row carries these so Phase 4 sync can push "changed since" and propagate deletes
 interface Syncable {
   id: string
@@ -20,6 +27,8 @@ export interface Food extends Syncable {
   brand?: string
   barcode?: string
   per100g: Macros
+  // Also per 100g
+  micros?: Micros
   servingGrams?: number
   source: 'off' | 'manual'
 }
@@ -52,6 +61,7 @@ export interface Entry extends Syncable {
   grams?: number
   // Snapshot at log time, so editing a food never rewrites history
   macros: Macros
+  micros?: Micros
   items?: EntryItem[]
   // Keeps the day's order stable when an entry is edited later
   loggedAt?: number
@@ -60,6 +70,22 @@ export interface Entry extends Syncable {
 export interface Weight extends Syncable {
   date: string
   kg: number
+}
+
+export type Level = 1 | 2 | 3
+
+// How the day went, one row per date. Sleep is the night before, kept as the two clock times
+export interface Checkin extends Syncable {
+  date: string
+  mood?: Level
+  energy?: Level
+  // 3 is very sore
+  soreness?: Level
+  sleepFrom?: string
+  sleepTo?: string
+  sunlightMin?: number
+  // Set by the dev seeder. Check-in ids are the date, so this is how sample rows are told apart
+  sample?: boolean
 }
 
 export interface Water extends Syncable {
@@ -107,6 +133,7 @@ export const db = new Dexie('calorie-tracker') as Dexie & {
   water: EntityTable<Water, 'id'>
   settings: EntityTable<Settings, 'id'>
   targetHistory: EntityTable<TargetChange, 'id'>
+  checkins: EntityTable<Checkin, 'id'>
 }
 
 const STORES = {
@@ -134,6 +161,8 @@ db.version(2)
 
 
 db.version(3).stores({ ...STORES, targetHistory: 'id, date, updatedAt' })
+
+db.version(4).stores({ ...STORES, targetHistory: 'id, date, updatedAt', checkins: 'id, date, updatedAt' })
 
 export const newId = () => crypto.randomUUID()
 

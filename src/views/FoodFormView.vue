@@ -4,8 +4,9 @@ import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MacroFields from '../components/MacroFields.vue'
 import { toDateKey } from '../lib/date'
-import { db, newId, tombstone, type Food, type Macros, type Slot } from '../lib/db'
+import { db, newId, tombstone, type Food, type Macros, type Micros, type Slot } from '../lib/db'
 import { logFood, slotForNow } from '../lib/log'
+import { cleanMicros, hasMicros, MICROS } from '../lib/micros'
 import { kjToKcal, round, ZERO } from '../lib/nutrition'
 import { lookupBarcode } from '../lib/openFoodFacts'
 
@@ -19,6 +20,7 @@ const form = ref({
   brand: '',
   servingGrams: undefined as number | undefined,
   per100g: { ...ZERO } as Macros,
+  micros: {} as Micros,
 })
 
 const kj = ref<number>()
@@ -33,7 +35,13 @@ if (barcode) {
     .then((product) => {
       if (!product) return (lookup.value = 'missing')
 
-      form.value = { name: product.name, brand: product.brand ?? '', servingGrams: product.servingGrams, per100g: product.per100g }
+      form.value = {
+        name: product.name,
+        brand: product.brand ?? '',
+        servingGrams: product.servingGrams,
+        per100g: product.per100g,
+        micros: { ...product.micros },
+      }
       lookup.value = 'found'
     })
     .catch(() => (lookup.value = 'offline'))
@@ -49,7 +57,13 @@ if (props.id) {
   db.foods.get(props.id).then((food) => {
     if (!food) return
 
-    form.value = { name: food.name, brand: food.brand ?? '', servingGrams: food.servingGrams, per100g: { ...food.per100g } }
+    form.value = {
+      name: food.name,
+      brand: food.brand ?? '',
+      servingGrams: food.servingGrams,
+      per100g: { ...food.per100g },
+      micros: { ...food.micros },
+    }
   })
 }
 
@@ -64,6 +78,7 @@ async function save() {
     brand: form.value.brand.trim() || undefined,
     servingGrams: form.value.servingGrams || undefined,
     per100g: { ...form.value.per100g },
+    micros: cleanMicros(form.value.micros),
     updatedAt: Date.now(),
   }
 
@@ -136,6 +151,18 @@ async function remove() {
 
       <MacroFields v-model="form.per100g" />
     </section>
+
+    <details class="rounded-2xl bg-surface" :open="hasMicros(form.micros)">
+      <summary class="cursor-pointer p-4 font-medium">
+        Vitamins and minerals <span class="text-sm font-normal text-muted">per 100g, optional</span>
+      </summary>
+      <div class="grid grid-cols-3 gap-3 px-4 pb-4">
+        <label v-for="micro in MICROS" :key="micro.key" class="grid min-w-0 gap-1 text-sm">
+          <span class="text-muted">{{ micro.label }} ({{ micro.unit }})</span>
+          <input v-model.number="form.micros[micro.key]" type="number" step="any" inputmode="decimal" min="0" />
+        </label>
+      </div>
+    </details>
 
     <button type="submit" class="rounded-lg bg-accent py-3 font-medium text-bg">Save</button>
     <button v-if="id" type="button" class="py-2 text-sm text-danger" @click="remove">Delete food</button>

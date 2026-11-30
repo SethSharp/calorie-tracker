@@ -2,7 +2,9 @@
 import { computed, ref } from 'vue'
 import IntakeChart from '../components/IntakeChart.vue'
 import MacroBreakdown from '../components/MacroBreakdown.vue'
+import VitaminTrends from '../components/VitaminTrends.vue'
 import WeightChart from '../components/WeightChart.vue'
+import WellbeingTrends from '../components/WellbeingTrends.vue'
 import { useLiveQuery } from '../composables/useLiveQuery'
 import { useTargets } from '../composables/useTargets'
 import { useWeights } from '../composables/useWeights'
@@ -164,11 +166,17 @@ const eaten = computed(() => contributions(entries.value))
       <IntakeChart :key="intakeRange" :days="intakeDays" />
     </section>
 
-    <section class="rounded-2xl bg-surface p-4">
+    <section class="mb-3 rounded-2xl bg-surface p-4">
       <h3 class="mb-3 font-medium">Top foods by macro</h3>
       <MacroBreakdown :items="eaten" />
     </section>
+
+    <VitaminTrends :entries :days="loggedDays" />
   </template>
 
   <p v-else class="rounded-2xl bg-surface p-6 text-center text-sm text-muted">Nothing logged in the last {{ intakeRange }} days.</p>
+
+  <h2 class="mt-6 mb-2 text-xs font-medium tracking-wide text-muted uppercase">How you felt</h2>
+
+  <WellbeingTrends />
 </template>
