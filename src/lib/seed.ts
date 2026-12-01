@@ -1,12 +1,30 @@
 // Sample data for looking at the charts during development. Loaded only by the dev build.
 // Every row's id starts with SEED_PREFIX, so it can be removed again without touching real data
 import { alcoholGrams, standardDrinks } from './alcohol'
-import { shiftDate, toDateKey } from './date'
-import { db, isLive, type Checkin, type Entry, type Food, type Level, type Macros, type Meal, type Micros, type Slot, type Water, type Weight } from './db'
+import { fromDateKey, shiftDate, toDateKey } from './date'
+import {
+  db,
+  DEFAULT_TRAIN_DAYS,
+  isLive,
+  type Checkin,
+  type Entry,
+  type Food,
+  type Level,
+  type Macros,
+  type Meal,
+  type Micros,
+  type Slot,
+  type Water,
+  type Weight,
+  type Workout,
+  type WorkoutSet,
+} from './db'
 import { servingGrams } from './log'
 import { portions } from './meals'
 import { scaleMicros, sumMicros } from './micros'
 import { scale, sum } from './nutrition'
+import { ensureProgramme } from './programme'
+import { byOrder, workoutId } from './train'
 
 const SEED_PREFIX = 'seed-'
 const DAYS = 25
@@ -199,9 +217,13 @@ export async function seedSampleData() {
     }
   }
 
+  const { workouts, sets } = await sampleTraining(today, now, next)
+
   // bulkPut, so seeding twice refreshes the sample instead of doubling it
-  await db.transaction('rw', [db.foods, db.meals, db.entries, db.weights, db.water, db.checkins], async () => {
+  await db.transaction('rw', [db.foods, db.meals, db.entries, db.weights, db.water, db.checkins, db.workouts, db.sets], async () => {
     await clearSampleData()
+    await db.workouts.bulkPut(workouts)
+    await db.sets.bulkPut(sets)
     await db.foods.bulkPut([...foods.values()])
     await db.meals.bulkPut([...meals.values()])
     await db.entries.bulkPut(entries)
@@ -213,7 +235,65 @@ export async function seedSampleData() {
   return { days: DAYS, entries: entries.length, weights: weights.length }
 }
 
+// The default programme on its training days, the weights creeping up. Counting back from today, the
+// sixth planned day is missed and made up on the next free day, the third is just missed, and today is
+// left to do
+async function sampleTraining(today: string, now: number, next: () => number) {
+  await ensureProgramme()
+
+  const routines = (await db.routines.filter(isLive).toArray()).sort(byOrder)
+  const bodyweight = new Set((await db.exercises.toArray()).filter((exercise) => exercise.bodyweight).map((exercise) => exercise.id))
+  const trainedAlready = new Set((await db.workouts.toArray()).filter((workout) => isLive(workout) && !workout.sample).map((workout) => workout.date))
+  const workouts: Workout[] = []
+  const sets: WorkoutSet[] = []
+  const trainingDays = Array.from({ length: DAYS - 1 }, (_, index) => shiftDate(today, -(index + 1))).filter((date) =>
+    DEFAULT_TRAIN_DAYS.includes(fromDateKey(date).getDay()),
+  )
+  const [missedForGood, missedThenMadeUp] = [trainingDays[2], trainingDays[5]]
+  let owed = false
+
+  for (let daysAgo = DAYS - 1; daysAgo > 0 && routines.length; daysAgo--) {
+    const date = shiftDate(today, -daysAgo)
+    const stamp = now - daysAgo * 86_400_000
+    const trainingDay = trainingDays.includes(date)
+    const missed = date === missedForGood || date === missedThenMadeUp
+
+    if (date === missedThenMadeUp) owed = true
+    if (trainedAlready.has(date) || missed || (!trainingDay && !owed)) continue
+    if (!trainingDay) owed = false
+
+    const routine = routines[workouts.length % routines.length]
+    const id = workoutId(date)
+    // How many times this session has come round, which is what moves the weights
+    const round = Math.floor(workouts.length / routines.length)
+
+    workouts.push({ id, date, routineId: routine.id, name: routine.name, startedAt: stamp, finishedAt: stamp + 52 * 60_000, sample: true, updatedAt: stamp })
+
+    routine.items.forEach((item, position) => {
+      for (let set = 1; set <= item.sets; set++) {
+        sets.push({
+          id: `set-${date}-${item.exerciseId}-${set}`,
+          workoutId: id,
+          exerciseId: item.exerciseId,
+          date,
+          set,
+          kg: bodyweight.has(item.exerciseId) ? undefined : 20 + (6 - position) * 10 + round * 2.5,
+          // Later sets tire
+          reps: Math.max(item.repMin, item.repMax - (set - 1) - Math.floor(next() * 2)),
+          sample: true,
+          updatedAt: stamp + position * 100 + set,
+        })
+      }
+    })
+  }
+
+  return { workouts, sets }
+}
+
 export async function clearSampleData() {
+  await db.workouts.filter((workout) => !!workout.sample).delete()
+  await db.sets.filter((set) => !!set.sample).delete()
+
   await Promise.all(
     [db.foods, db.meals, db.entries, db.weights, db.water].map((table) => table.where('id').startsWith(SEED_PREFIX).delete()),
   )

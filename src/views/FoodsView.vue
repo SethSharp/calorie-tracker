@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { Plus, ScanBarcode, Utensils } from 'lucide-vue-next'
+import { ArrowLeft, Plus, ScanBarcode, Utensils } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import MacroLine from '../components/MacroLine.vue'
 import MacroSplitBar from '../components/MacroSplitBar.vue'
 import { useLiveQuery } from '../composables/useLiveQuery'
@@ -17,6 +18,11 @@ const SORTS: { key: Sort; label: string }[] = [
   { key: 'name', label: 'A-Z' },
   ...MACROS.map((macro) => ({ key: macro.key, label: macro.label })),
 ]
+
+const router = useRouter()
+
+// Opened cold (the app resumed here), there's nothing to go back to
+const back = () => (window.history.state?.back ? router.back() : router.replace({ name: 'add' }))
 
 const search = ref('')
 const sort = ref<Sort>('recent')
@@ -78,8 +84,12 @@ function historyLine(food: Food) {
 </script>
 
 <template>
-  <header class="mb-4 flex items-center justify-between">
-    <h1 class="text-lg font-semibold">Foods</h1>
+  <header class="mb-4 flex items-center gap-2">
+    <!-- No longer a tab: reached from Add, so it needs a way back -->
+    <button class="-ml-2 p-2" aria-label="Back" @click="back">
+      <ArrowLeft class="size-5" />
+    </button>
+    <h1 class="flex-1 text-lg font-semibold">Foods</h1>
     <div class="flex gap-2">
       <RouterLink :to="{ name: 'meal-new' }" class="flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-sm">
         <Plus class="size-4" /> Meal
