@@ -94,7 +94,7 @@ export const FACTORS = [
 ] as const satisfies { key: keyof DayFacts; [field: string]: unknown }[]
 
 // Below this many days a pattern is as likely to be chance as anything real
-export const MIN_DAYS = 7
+export const MIN_DAYS = 14
 
 const mean = (values: number[]) => values.reduce((total, value) => total + value, 0) / values.length
 
@@ -117,12 +117,13 @@ export function correlation(pairs: [number, number][]): number | undefined {
   return spreadX && spreadY ? covariance / Math.sqrt(spreadX * spreadY) : undefined
 }
 
-// A link only counts once it's bigger than chance would throw up in that many days (roughly the 95% line,
-// 2 / sqrt(days)). With a fortnight of data that takes a strong pattern, which is the point
+// A link only counts once it's bigger than chance would throw up in that many days. Ten factors are
+// checked at once, so the bar is the 99% line (2.6 / sqrt(days)) rather than the usual 95%: at 95% one
+// of the ten would light up by luck nearly half the time. A fortnight of data takes a very strong pattern
 export function linkStrength(r: number, days: number) {
   const size = Math.abs(r)
 
-  if (size < 2 / Math.sqrt(days)) return undefined
+  if (size < 2.6 / Math.sqrt(days)) return undefined
   if (size < 0.4) return 'weak'
   if (size < 0.6) return 'moderate'
 

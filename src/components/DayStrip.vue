@@ -2,7 +2,8 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useLiveQuery } from '../composables/useLiveQuery'
 import { useTargets } from '../composables/useTargets'
-import { dayRange, fromDateKey, shiftDate, toDateKey } from '../lib/date'
+import { useToday } from '../composables/useToday'
+import { dayRange, fromDateKey, shiftDate } from '../lib/date'
 import { db, isLive } from '../lib/db'
 
 const PAGE_DAYS = 30
@@ -15,12 +16,12 @@ const emit = defineEmits<{ select: [date: string] }>()
 
 const { targetsOn } = useTargets()
 
-const today = toDateKey()
-const end = shiftDate(today, FUTURE_DAYS)
-const start = ref(shiftDate(today, -PAGE_DAYS))
+const today = useToday()
+const end = computed(() => shiftDate(today.value, FUTURE_DAYS))
+const start = ref(shiftDate(today.value, -PAGE_DAYS))
 
 const days = computed(() =>
-  dayRange(start.value, end).map((key) => {
+  dayRange(start.value, end.value).map((key) => {
     const day = fromDateKey(key)
 
     return {
@@ -35,7 +36,7 @@ const days = computed(() =>
 
 const kcalByDay = useLiveQuery(
   async () => {
-    const entries = await db.entries.where('date').between(start.value, end, true, true).filter(isLive).toArray()
+    const entries = await db.entries.where('date').between(start.value, end.value, true, true).filter(isLive).toArray()
     const totals = new Map<string, number>()
 
     for (const entry of entries) totals.set(entry.date, (totals.get(entry.date) ?? 0) + entry.macros.kcal)
@@ -43,7 +44,7 @@ const kcalByDay = useLiveQuery(
     return totals
   },
   new Map<string, number>(),
-  start,
+  () => [start.value, end.value],
 )
 
 function progress(key: string) {

@@ -48,7 +48,8 @@ export async function lookupBarcode(barcode: string): Promise<OffProduct | undef
     abv: Number(n['alcohol_100g']) > 0 && Number(n['alcohol_100g']) <= 100 ? Number(n['alcohol_100g']) : undefined,
     // Only there when someone has entered them, which is mostly fortified products
     micros: cleanMicros(
-      Object.fromEntries(MICROS.map((micro) => [micro.key, n[micro.offKey] === undefined ? undefined : Number(n[micro.offKey]) * micro.perGram])),
+      // A blank or null field is "not listed", which must not turn into a zero
+      Object.fromEntries(MICROS.map((micro) => [micro.key, typeof n[micro.offKey] === 'number' ? n[micro.offKey]! * micro.perGram : undefined])),
     ),
     per100g: {
       kcal: Math.round(kcal),

@@ -7,7 +7,7 @@ import { toDateKey } from '../lib/date'
 import { db, newId, tombstone, type Food, type Macros, type Micros, type Slot } from '../lib/db'
 import { logFood, slotForNow } from '../lib/log'
 import { cleanMicros, hasMicros, MICROS } from '../lib/micros'
-import { kjToKcal, round, ZERO } from '../lib/nutrition'
+import { kjToKcal, numbers, round, ZERO } from '../lib/nutrition'
 import { lookupBarcode } from '../lib/openFoodFacts'
 
 const props = defineProps<{ id?: string }>()
@@ -80,7 +80,7 @@ async function save() {
     name: form.value.name.trim(),
     brand: form.value.brand.trim() || undefined,
     servingGrams: form.value.servingGrams || undefined,
-    per100g: { ...form.value.per100g },
+    per100g: numbers(form.value.per100g),
     micros: cleanMicros(form.value.micros),
     abv: form.value.abv || undefined,
     updatedAt: Date.now(),

@@ -163,7 +163,6 @@ db.version(2)
       }),
   )
 
-
 db.version(3).stores({ ...STORES, targetHistory: 'id, date, updatedAt' })
 
 db.version(4).stores({ ...STORES, targetHistory: 'id, date, updatedAt', checkins: 'id, date, updatedAt' })

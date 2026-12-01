@@ -2,7 +2,7 @@
 import { Scale } from 'lucide-vue-next'
 import { ref, watch } from 'vue'
 import { useLiveQuery } from '../composables/useLiveQuery'
-import { db, isLive, newId } from '../lib/db'
+import { db, isLive } from '../lib/db'
 
 const props = defineProps<{ date: string }>()
 
@@ -19,7 +19,8 @@ async function save() {
   if (existing.value) {
     await db.weights.update(existing.value.id, { kg: kg.value, updatedAt: Date.now() })
   } else {
-    await db.weights.add({ id: newId(), date: props.date, kg: kg.value, updatedAt: Date.now() })
+    // Keyed by the date, so a double tap writes the same row twice instead of two weigh-ins for one day
+    await db.weights.put({ id: `weight-${props.date}`, date: props.date, kg: kg.value, updatedAt: Date.now() })
   }
 }
 </script>

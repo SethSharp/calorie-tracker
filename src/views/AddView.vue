@@ -9,7 +9,7 @@ import { formatDay, shiftDate, toDateKey } from '../lib/date'
 import { db, isLive, newId, type Food, type Macros, type Meal, type Slot } from '../lib/db'
 import { logFood, logMeal, servingGrams, servingMacros, slotForNow, SLOTS } from '../lib/log'
 import { mealServingMacros } from '../lib/meals'
-import { formatAmount, round, sum, ZERO } from '../lib/nutrition'
+import { formatAmount, numbers, round, sum, ZERO } from '../lib/nutrition'
 
 const UNSEARCHED_LIMIT = 30
 
@@ -71,7 +71,13 @@ const mealResults = computed(() =>
     .sort((a, b) => a.meal.name.localeCompare(b.meal.name)),
 )
 
-const mealDetail = (meal: Meal) => (meal.servings > 1 ? `1 of ${formatAmount(meal.servings)} servings` : '1 serving')
+// A meal whose food was deleted still logs, but smaller than it was. Say so before it's tapped
+function mealDetail(meal: Meal) {
+  const missing = meal.items.filter((item) => !foodsById.value.has(item.foodId)).length
+  const size = meal.servings > 1 ? `1 of ${formatAmount(meal.servings)} servings` : '1 serving'
+
+  return missing ? `${size} · ${missing} deleted food${missing === 1 ? '' : 's'} left out` : size
+}
 
 const done = () => router.replace({ name: 'today', query: date === toDateKey() ? {} : { date } })
 
@@ -84,7 +90,7 @@ async function addQuick() {
     slot: slot.value,
     name: quick.value.name.trim() || 'Quick add',
     servings: 1,
-    macros: { ...quick.value.macros },
+    macros: numbers(quick.value.macros),
     loggedAt: now,
     updatedAt: now,
   })

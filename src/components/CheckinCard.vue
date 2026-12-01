@@ -69,6 +69,8 @@ function save(patch: Partial<Checkin>) {
     const next: Checkin = { ...(current && isLive(current) ? current : { id, date: props.date }), ...patch, id, updatedAt: Date.now() }
 
     delete next.deletedAt
+    // Once edited by hand it's a real check-in, and "Remove sample" must leave it alone
+    delete next.sample
 
     await db.checkins.put(next)
   })
