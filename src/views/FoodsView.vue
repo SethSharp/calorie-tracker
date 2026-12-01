@@ -5,7 +5,7 @@ import MacroLine from '../components/MacroLine.vue'
 import MacroSplitBar from '../components/MacroSplitBar.vue'
 import { useLiveQuery } from '../composables/useLiveQuery'
 import { formatDay } from '../lib/date'
-import { db, isLive, type Food } from '../lib/db'
+import { db, isLive, type Food, type Meal } from '../lib/db'
 import { servingGrams, servingMacros } from '../lib/log'
 import { mealServingMacros } from '../lib/meals'
 import { formatAmount, MACROS, round } from '../lib/nutrition'
@@ -68,6 +68,8 @@ const mealResults = computed(() =>
     .sort((a, b) => a.meal.name.localeCompare(b.meal.name)),
 )
 
+const missing = (meal: Meal) => meal.items.filter((item) => !foodsById.value.has(item.foodId)).length
+
 function historyLine(food: Food) {
   const seen = history.value.get(food.id)
 
@@ -105,6 +107,7 @@ function historyLine(food: Food) {
           </span>
           <span class="flex flex-wrap gap-x-2 text-xs text-muted">
             <span>per serving, makes {{ formatAmount(meal.servings || 1) }}</span>
+            <span v-if="missing(meal)" class="text-danger">{{ missing(meal) }} deleted food{{ missing(meal) === 1 ? '' : 's' }} left out</span>
             <MacroLine :macros />
           </span>
         </RouterLink>

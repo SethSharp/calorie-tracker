@@ -7,9 +7,10 @@ import WeightChart from '../components/WeightChart.vue'
 import WellbeingTrends from '../components/WellbeingTrends.vue'
 import { useLiveQuery } from '../composables/useLiveQuery'
 import { useTargets } from '../composables/useTargets'
+import { useToday } from '../composables/useToday'
 import { useWeights } from '../composables/useWeights'
 import { standardDrinks, totalAlcohol } from '../lib/alcohol'
-import { dayRange, formatDay, shiftDate, toDateKey } from '../lib/date'
+import { dayRange, formatDay, shiftDate } from '../lib/date'
 import { db, isLive, tombstone } from '../lib/db'
 import { contributions } from '../lib/log'
 import { ENERGY, formatAmount, MACROS, round, scaleBy, sum } from '../lib/nutrition'
@@ -22,7 +23,7 @@ const WEIGHT_RANGES = [
 
 const INTAKE_RANGES = [7, 30]
 
-const today = toDateKey()
+const today = useToday()
 const { targetsOn } = useTargets()
 const { weights, trend, latest } = useWeights()
 
@@ -30,12 +31,12 @@ const weightRange = ref<number | undefined>(30)
 const visible = computed(() => {
   const days = weightRange.value
 
-  return days ? trend.value.filter((point) => point.date >= shiftDate(today, -days)) : trend.value
+  return days ? trend.value.filter((point) => point.date >= shiftDate(today.value, -days)) : trend.value
 })
 
 // Change in the smoothed trend, not the raw scale reading, so a salty dinner doesn't count
 function changeSince(days: number) {
-  const then = trend.value.findLast((point) => point.date <= shiftDate(today, -days))
+  const then = trend.value.findLast((point) => point.date <= shiftDate(today.value, -days))
 
   return latest.value && then ? latest.value.trend - then.trend : undefined
 }
@@ -61,28 +62,30 @@ function removeWeight(date: string) {
 }
 
 const intakeRange = ref(7)
-const intakeStart = computed(() => shiftDate(today, -(intakeRange.value - 1)))
+const intakeStart = computed(() => shiftDate(today.value, -(intakeRange.value - 1)))
 
 const entries = useLiveQuery(
-  () => db.entries.where('date').between(intakeStart.value, today, true, true).filter(isLive).toArray(),
+  () => db.entries.where('date').between(intakeStart.value, today.value, true, true).filter(isLive).toArray(),
   [],
-  intakeStart,
+  () => [intakeStart.value, today.value],
 )
 
 const intakeDays = computed(() =>
-  dayRange(intakeStart.value, today).map((date) => ({
+  dayRange(intakeStart.value, today.value).map((date) => ({
     date,
     kcal: sum(entries.value.filter((entry) => entry.date === date).map((entry) => entry.macros)).kcal,
     target: targetsOn(date).kcal,
   })),
 )
 
-// Averages only count days with something logged, so a skipped day doesn't read as a fast
-const loggedDates = computed(() => [...new Set(entries.value.map((entry) => entry.date))])
+// Averages only count days with something logged, and leave today out until it's over: breakfast alone
+// would read as a 400 kcal day
+const finished = computed(() => entries.value.filter((entry) => entry.date < today.value))
+const loggedDates = computed(() => [...new Set(finished.value.map((entry) => entry.date))])
 const loggedDays = computed(() => loggedDates.value.length)
-const average = computed(() => scaleBy(sum(entries.value.map((entry) => entry.macros)), 1 / (loggedDays.value || 1)))
+const average = computed(() => scaleBy(sum(finished.value.map((entry) => entry.macros)), 1 / (loggedDays.value || 1)))
 // Compared like for like: the average of what each of those days was aiming for
-const averageTarget = computed(() => scaleBy(sum(loggedDates.value.map(targetsOn)), 1 / (loggedDays.value || 1)))
+const averageTarget = computed(() => scaleBy(sum(loggedDates.value.map((date) => targetsOn(date))), 1 / (loggedDays.value || 1)))
 const eaten = computed(() => contributions(entries.value))
 const drinks = computed(() => standardDrinks(totalAlcohol(entries.value)))
 const drinkingDays = computed(() => new Set(entries.value.filter((entry) => entry.alcoholG).map((entry) => entry.date)).size)
@@ -150,13 +153,16 @@ const drinkingDays = computed(() => new Set(entries.value.filter((entry) => entr
     </div>
   </div>
 
-  <template v-if="loggedDays">
+  <template v-if="entries.length">
     <section class="mb-3 rounded-2xl bg-surface p-4">
       <h3 class="mb-3 font-medium">
-        Daily average <span class="text-sm font-normal text-muted">over {{ loggedDays }} logged day{{ loggedDays === 1 ? '' : 's' }}</span>
+        Daily average
+        <span v-if="loggedDays" class="text-sm font-normal text-muted">over {{ loggedDays }} full day{{ loggedDays === 1 ? '' : 's' }}, not counting today</span>
       </h3>
 
-      <dl class="mb-4 grid grid-cols-4 gap-2 text-center">
+      <p v-if="!loggedDays" class="mb-4 text-sm text-muted">Only today is logged in this range. Averages start once a full day is in.</p>
+
+      <dl v-else class="mb-4 grid grid-cols-4 gap-2 text-center">
         <div v-for="stat in [ENERGY, ...MACROS]" :key="stat.key">
           <dd class="font-semibold tabular-nums">{{ round(average[stat.key]) }}{{ stat.key === 'kcal' ? '' : 'g' }}</dd>
           <dt class="flex items-center justify-center gap-1 text-xs text-muted">
@@ -178,7 +184,7 @@ const drinkingDays = computed(() => new Set(entries.value.filter((entry) => entr
       <MacroBreakdown :items="eaten" />
     </section>
 
-    <VitaminTrends :entries :days="loggedDays" />
+    <VitaminTrends :entries="finished" :days="loggedDays" />
   </template>
 
   <p v-else class="rounded-2xl bg-surface p-6 text-center text-sm text-muted">Nothing logged in the last {{ intakeRange }} days.</p>

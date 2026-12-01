@@ -33,6 +33,16 @@ export function sum(list: Macros[]): Macros {
   )
 }
 
+// A cleared number field hands back an empty string. Anything that isn't a real number is zero
+export const number = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
+
+export const numbers = (macros: Macros): Macros => ({
+  kcal: number(macros.kcal),
+  protein: number(macros.protein),
+  carbs: number(macros.carbs),
+  fat: number(macros.fat),
+})
+
 export const round = (n: number) => Math.round(n)
 
 // One decimal at most, and no trailing ".0": 1, 1.5, 0.3

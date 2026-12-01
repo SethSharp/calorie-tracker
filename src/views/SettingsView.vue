@@ -4,7 +4,7 @@ import { onMounted, ref, watch } from 'vue'
 import TargetCalculator from '../components/TargetCalculator.vue'
 import { useSettings } from '../composables/useSettings'
 import type { Settings } from '../lib/db'
-import { MACROS } from '../lib/nutrition'
+import { MACROS, number, numbers } from '../lib/nutrition'
 import { saveSettings } from '../lib/settings'
 
 const MODES = [
@@ -30,10 +30,10 @@ watch(settings, (value) => (form.value = toForm(value)))
 async function save() {
   await saveSettings({
     ...settings.value,
-    targets: { ...form.value.targets },
+    targets: numbers(form.value.targets),
     autoCalories: !form.value.manualCalories,
     split: form.value.manualMacros ? 'manual' : 'auto',
-    waterMl: form.value.waterMl,
+    waterMl: number(form.value.waterMl),
   })
   saved.value = true
   setTimeout(() => (saved.value = false), 2000)

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useLiveQuery } from '../composables/useLiveQuery'
+import { useToday } from '../composables/useToday'
 import { standardDrinks } from '../lib/alcohol'
-import { dayRange, formatDay, shiftDate, toDateKey } from '../lib/date'
+import { dayRange, formatDay, shiftDate } from '../lib/date'
 import { db, isLive, type Level } from '../lib/db'
 import { sum } from '../lib/nutrition'
 import { analyse, formatHours, MIN_DAYS, OUTCOMES, sleepHours, type DayFacts, type Outcome } from '../lib/wellbeing'
@@ -11,10 +12,10 @@ const CHART_DAYS = 30
 // Lighter is lower. One hue, so it reads as "how much", not as three different things
 const LEVEL_SHADES: Record<Level, string> = { 1: 'bg-accent/25', 2: 'bg-accent/60', 3: 'bg-accent' }
 
-const today = toDateKey()
+const today = useToday()
 
 // Everything is compared across the whole history: patterns need as many days as they can get
-const facts = useLiveQuery(async (): Promise<DayFacts[]> => {
+const logged = useLiveQuery(async (): Promise<DayFacts[]> => {
   const [checkins, entries, water, weights] = await Promise.all([
     db.checkins.filter(isLive).toArray(),
     db.entries.filter(isLive).toArray(),
@@ -42,7 +43,9 @@ const facts = useLiveQuery(async (): Promise<DayFacts[]> => {
       soreness: checkin.soreness,
       sleep: sleepHours(checkin),
       sunlight: checkin.sunlightMin,
-      water: drunk.get(checkin.date),
+      // Once water is being tracked at all, a day with food and no glasses is a dry day, not a gap.
+      // Counting only the days it was logged would flatter it
+      water: drunk.get(checkin.date) ?? (drunk.size && eaten.has(checkin.date) ? 0 : undefined),
       alcohol: alcohol.get(checkin.date),
       alcoholBefore: alcohol.get(shiftDate(checkin.date, -1)),
       kcal: eaten.get(checkin.date)?.kcal,
@@ -53,6 +56,14 @@ const facts = useLiveQuery(async (): Promise<DayFacts[]> => {
     }))
     .sort((a, b) => a.date.localeCompare(b.date))
 }, [])
+
+// Today isn't over, so what's been eaten and drunk so far would count as a small day. How it feels and
+// last night's sleep are already known, so those stay
+const facts = computed(() =>
+  logged.value.map((day) =>
+    day.date === today.value ? { ...day, water: undefined, alcohol: undefined, kcal: undefined, protein: undefined, carbs: undefined } : day,
+  ),
+)
 
 const outcomeKey = ref<Outcome>('energy')
 const outcome = computed(() => OUTCOMES.find((option) => option.key === outcomeKey.value)!)
@@ -72,13 +83,14 @@ function finding(factor: (typeof factors.value)[number]) {
 
   if (factor.r === undefined || !factor.strength) return 'No clear link so far.'
 
-  return `${outcome.value.rising} on days with ${factor.r > 0 ? factor.more : factor.less}.`
+  return `${outcome.value.rising} tends to come on days with ${factor.r > 0 ? factor.more : factor.less}.`
 }
 
 const format = (value: number | undefined, digits: number) => (value === undefined ? '-' : value.toFixed(digits))
 
-const byDate = computed(() => new Map(facts.value.map((day) => [day.date, day])))
-const chartDays = computed(() => dayRange(shiftDate(today, -(CHART_DAYS - 1)), today).map((date) => byDate.value.get(date) ?? { date }))
+// The chart shows the day as it stands, today included
+const byDate = computed(() => new Map(logged.value.map((day) => [day.date, day])))
+const chartDays = computed(() => dayRange(shiftDate(today.value, -(CHART_DAYS - 1)), today.value).map((date) => byDate.value.get(date) ?? { date }))
 const mostSleep = computed(() => Math.max(1, ...chartDays.value.map((day) => day.sleep ?? 0)))
 const mostWater = computed(() => Math.max(1, ...chartDays.value.map((day) => day.water ?? 0)))
 const mostAlcohol = computed(() => Math.max(1, ...chartDays.value.map((day) => day.alcohol ?? 0)))

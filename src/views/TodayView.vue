@@ -13,8 +13,9 @@ import ProgressBar from '../components/ProgressBar.vue'
 import WeightQuick from '../components/WeightQuick.vue'
 import { useLiveQuery } from '../composables/useLiveQuery'
 import { useSettings } from '../composables/useSettings'
+import { useToday } from '../composables/useToday'
 import { useTargets } from '../composables/useTargets'
-import { formatDay, toDateKey } from '../lib/date'
+import { formatDay, isDateKey } from '../lib/date'
 import { db, isLive, newId, tombstone } from '../lib/db'
 import { byLoggedAt, contributions, SLOTS } from '../lib/log'
 import { MACROS, round, sum } from '../lib/nutrition'
@@ -26,8 +27,9 @@ const router = useRouter()
 const settings = useSettings()
 const { targetsOn } = useTargets()
 
-const today = toDateKey()
-const date = computed(() => (route.query.date as string | undefined) ?? today)
+const today = useToday()
+// A mangled ?date= falls back to today rather than feeding NaN into the date maths
+const date = computed(() => (isDateKey(route.query.date) ? route.query.date : today.value))
 const targets = computed(() => targetsOn(date.value))
 
 const entries = useLiveQuery(
@@ -51,7 +53,7 @@ const bySlot = computed(() =>
   }),
 )
 
-const goTo = (day: string) => router.replace({ query: day === today ? {} : { date: day } })
+const goTo = (day: string) => router.replace({ query: day === today.value ? {} : { date: day } })
 
 const addWater = () => db.water.add({ id: newId(), date: date.value, ml: GLASS_ML, updatedAt: Date.now() })
 
