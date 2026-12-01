@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, Plus, ScanBarcode, Utensils, Zap } from 'lucide-vue-next'
+import { Apple, ArrowLeft, Plus, ScanBarcode, Utensils, Zap } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import LogRow from '../components/LogRow.vue'
@@ -105,7 +105,16 @@ async function addQuick() {
     <button class="-ml-2 p-2" aria-label="Back" @click="done">
       <ArrowLeft class="size-5" />
     </button>
-    <h1 class="text-lg font-semibold">Add to {{ formatDay(date) === 'Today' ? 'today' : formatDay(date) }}</h1>
+    <h1 class="min-w-0 flex-1 truncate text-lg font-semibold">Add to {{ formatDay(date) === 'Today' ? 'today' : formatDay(date) }}</h1>
+    <RouterLink :to="{ name: 'foods' }" class="flex shrink-0 items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-sm">
+      <Apple class="size-4" /> Library
+    </RouterLink>
+    <RouterLink
+      :to="{ name: 'scan', query: { date, slot } }"
+      class="flex shrink-0 items-center gap-1 rounded-lg bg-accent px-2.5 py-1.5 text-sm font-medium text-bg"
+    >
+      <ScanBarcode class="size-4" /> Scan
+    </RouterLink>
   </header>
 
   <div class="no-scrollbar mb-4 flex gap-2 overflow-x-auto">
@@ -134,13 +143,7 @@ async function addQuick() {
   <template v-else>
     <input v-model="search" type="search" placeholder="Search foods and meals" class="mb-3 w-full" />
 
-    <div class="mb-4 grid grid-cols-2 gap-2">
-      <RouterLink
-        :to="{ name: 'scan', query: { date, slot } }"
-        class="flex items-center justify-center gap-1.5 rounded-lg bg-accent py-2.5 text-sm font-medium text-bg"
-      >
-        <ScanBarcode class="size-4" /> Scan
-      </RouterLink>
+    <div class="mb-4 grid grid-cols-3 gap-2">
       <button class="flex items-center justify-center gap-1.5 rounded-lg border border-border py-2.5 text-sm" @click="quickAdding = true">
         <Zap class="size-4" /> Quick add
       </button>

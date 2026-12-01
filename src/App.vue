@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { Apple, ChartLine, House, ScanBarcode, Settings } from 'lucide-vue-next'
+import { ChartLine, Dumbbell, House, Plus, Settings } from 'lucide-vue-next'
 import { useRegisterSW } from 'virtual:pwa-register/vue'
 
 const { needRefresh, updateServiceWorker } = useRegisterSW()
 
 const tabs = [
   { to: '/', label: 'Today', icon: House },
-  { to: '/foods', label: 'Foods', icon: Apple },
-  { to: '/scan', label: 'Scan', icon: ScanBarcode, primary: true },
+  { to: '/train', label: 'Train', icon: Dumbbell },
+  { to: '/add', label: 'Add food', icon: Plus, primary: true },
   { to: '/trends', label: 'Trends', icon: ChartLine },
   { to: '/settings', label: 'Settings', icon: Settings },
 ]
@@ -30,7 +30,7 @@ const tabs = [
     <nav class="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
       <div class="mx-auto flex max-w-lg">
         <template v-for="tab in tabs" :key="tab.to">
-          <!-- Scan sits raised in the middle: one thumb-tap from anywhere to logging -->
+          <!-- Add sits raised in the middle: one thumb-tap from anywhere to logging food -->
           <RouterLink v-if="tab.primary" :to="tab.to" class="flex flex-1 justify-center" :aria-label="tab.label">
             <span class="-mt-5 flex size-14 items-center justify-center rounded-full bg-accent text-bg shadow-lg">
               <component :is="tab.icon" class="size-6" />

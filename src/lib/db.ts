@@ -107,6 +107,15 @@ export interface Settings extends Syncable {
   highProtein?: boolean
   waterMl: number
   profile?: Profile
+  // The gym days, and every change to them. Unset means DEFAULT_TRAIN_DAYS all along
+  trainSchedule?: TrainDays[]
+}
+
+// The weekdays training is planned for from `from` onwards, 0 being Sunday. Dated, so adding a day
+// doesn't turn every one of them in the past into a missed session
+export interface TrainDays {
+  from: string
+  days: number[]
 }
 
 // The target settings from `date` onwards. Past days keep the targets they had, so raising calories
@@ -120,7 +129,62 @@ export interface TargetChange extends Syncable {
   profile?: Profile
 }
 
+export interface Exercise extends Syncable {
+  name: string
+  // Each arm or leg works on its own, so reps are per side
+  perSide?: boolean
+  // Nothing to load, so only reps are logged
+  bodyweight?: boolean
+}
+
+export interface RoutineItem {
+  exerciseId: string
+  sets: number
+  repMin: number
+  repMax: number
+}
+
+// One session of the programme. Sessions are done in `order`, whichever day they land on
+export interface Routine extends Syncable {
+  name: string
+  order: number
+  items: RoutineItem[]
+}
+
+// One per day, created by the first set logged and removed with the last
+export interface Workout extends Syncable {
+  date: string
+  routineId: string
+  // Snapshot, so history still reads properly after a routine is renamed or deleted
+  name: string
+  startedAt: number
+  finishedAt?: number
+  // Set by the dev seeder. Workout and set ids come from the date, so this is how sample rows are told apart
+  sample?: boolean
+}
+
+export interface WorkoutSet extends Syncable {
+  workoutId: string
+  exerciseId: string
+  date: string
+  // Position within the exercise, from 1
+  set: number
+  // Plates added on a plate-loaded machine, not counting the machine itself. Unset for bodyweight
+  kg?: number
+  reps: number
+  sample?: boolean
+}
+
+// A planned session pushed from `date` to `to`, so `date` doesn't count as missed
+export interface Move extends Syncable {
+  date: string
+  to: string
+}
+
 export const SETTINGS_ID = 'settings'
+
+// Monday, Tuesday, Thursday, Friday
+export const DEFAULT_TRAIN_DAYS = [1, 2, 4, 5]
 
 export const DEFAULT_SETTINGS: Settings = {
   id: SETTINGS_ID,
@@ -138,6 +202,11 @@ export const db = new Dexie('calorie-tracker') as Dexie & {
   settings: EntityTable<Settings, 'id'>
   targetHistory: EntityTable<TargetChange, 'id'>
   checkins: EntityTable<Checkin, 'id'>
+  exercises: EntityTable<Exercise, 'id'>
+  routines: EntityTable<Routine, 'id'>
+  workouts: EntityTable<Workout, 'id'>
+  sets: EntityTable<WorkoutSet, 'id'>
+  moves: EntityTable<Move, 'id'>
 }
 
 const STORES = {
@@ -166,6 +235,18 @@ db.version(2)
 db.version(3).stores({ ...STORES, targetHistory: 'id, date, updatedAt' })
 
 db.version(4).stores({ ...STORES, targetHistory: 'id, date, updatedAt', checkins: 'id, date, updatedAt' })
+
+// Training. The default programme is seeded by `ensureProgramme` the first time Train opens
+db.version(5).stores({
+  ...STORES,
+  targetHistory: 'id, date, updatedAt',
+  checkins: 'id, date, updatedAt',
+  exercises: 'id, updatedAt',
+  routines: 'id, updatedAt',
+  workouts: 'id, date, updatedAt',
+  sets: 'id, workoutId, exerciseId, date, updatedAt',
+  moves: 'id, date, updatedAt',
+})
 
 export const newId = () => crypto.randomUUID()
 
