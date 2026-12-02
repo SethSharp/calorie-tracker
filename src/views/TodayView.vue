@@ -9,9 +9,12 @@ import EntryRow from '../components/EntryRow.vue'
 import MacroBreakdown from '../components/MacroBreakdown.vue'
 import MacroLine from '../components/MacroLine.vue'
 import MicrosCard from '../components/MicrosCard.vue'
+import PhotoQuick from '../components/PhotoQuick.vue'
 import ProgressBar from '../components/ProgressBar.vue'
+import WaistQuick from '../components/WaistQuick.vue'
 import WeightQuick from '../components/WeightQuick.vue'
 import { useLiveQuery } from '../composables/useLiveQuery'
+import { useMeasureDue } from '../composables/useMeasureDue'
 import { useSettings } from '../composables/useSettings'
 import { useToday } from '../composables/useToday'
 import { useTargets } from '../composables/useTargets'
@@ -31,6 +34,7 @@ const today = useToday()
 // A mangled ?date= falls back to today rather than feeding NaN into the date maths
 const date = computed(() => (isDateKey(route.query.date) ? route.query.date : today.value))
 const targets = computed(() => targetsOn(date.value))
+const { showWaist, showPhoto } = useMeasureDue(date)
 
 const entries = useLiveQuery(
   async () => (await db.entries.where('date').equals(date.value).filter(isLive).toArray()).sort(byLoggedAt),
@@ -144,6 +148,8 @@ function removeWater() {
 
   <template v-if="date <= today">
     <WeightQuick :key="`weight-${date}`" class="mb-3" :date />
+    <WaistQuick v-if="showWaist" :key="`waist-${date}`" class="mb-3" :date />
+    <PhotoQuick v-if="showPhoto" :key="`photo-${date}`" class="mb-3" :date />
     <CheckinCard :key="`checkin-${date}`" :date />
   </template>
 </template>

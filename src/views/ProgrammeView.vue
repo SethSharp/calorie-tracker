@@ -4,19 +4,9 @@ import { useRouter } from 'vue-router'
 import { computed } from 'vue'
 import { useToday } from '../composables/useToday'
 import { useTrain } from '../composables/useTrain'
+import { WEEK } from '../lib/date'
 import { db, isLive } from '../lib/db'
 import { byOrder, toggleTrainDay, trainDaysOn } from '../lib/train'
-
-// Monday first. The numbers are JavaScript weekdays, Sunday being 0
-const WEEK = [
-  { day: 1, label: 'Mon' },
-  { day: 2, label: 'Tue' },
-  { day: 3, label: 'Wed' },
-  { day: 4, label: 'Thu' },
-  { day: 5, label: 'Fri' },
-  { day: 6, label: 'Sat' },
-  { day: 0, label: 'Sun' },
-]
 
 const router = useRouter()
 const today = useToday()

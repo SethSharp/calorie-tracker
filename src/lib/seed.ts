@@ -14,6 +14,7 @@ import {
   type Meal,
   type Micros,
   type Slot,
+  type Waist,
   type Water,
   type Weight,
   type Workout,
@@ -133,6 +134,7 @@ export async function seedSampleData() {
 
   const entries: Entry[] = []
   const weights: Weight[] = []
+  const waists: Waist[] = []
   const water: Water[] = []
   const checkins: Checkin[] = []
   let drinksYesterday = 0
@@ -140,6 +142,10 @@ export async function seedSampleData() {
   // A real weigh-in wins over a sample one. Earlier sample rows don't count: they're about to be replaced
   const weighedAlready = new Set(
     (await db.weights.toArray()).filter((weight) => isLive(weight) && !weight.id.startsWith(SEED_PREFIX)).map((weight) => weight.date),
+  )
+
+  const measuredAlready = new Set(
+    (await db.waists.toArray()).filter((waist) => isLive(waist) && !waist.id.startsWith(SEED_PREFIX)).map((waist) => waist.date),
   )
 
   for (let daysAgo = DAYS - 1; daysAgo >= 0; daysAgo--) {
@@ -152,6 +158,13 @@ export async function seedSampleData() {
     const missed = [5, 12, 13, 20].includes(daysAgo)
 
     if (!missed && !weighedAlready.has(date)) weights.push({ id: `${SEED_PREFIX}weight-${date}`, date, kg, updatedAt: stamp })
+
+    // The tape comes out weekly, and the waist shrinks while the scale barely moves
+    if (daysAgo % 7 === 3 && !measuredAlready.has(date)) {
+      const cm = Math.round((93.5 - (DAYS - 1 - daysAgo) * 0.06 + (next() - 0.5) * 0.6) * 2) / 2
+
+      waists.push({ id: `${SEED_PREFIX}waist-${date}`, date, cm, updatedAt: stamp })
+    }
 
     // One day with nothing logged, and today only has breakfast so far
     const plates = daysAgo === 9 ? [] : [...pick(BREAKFASTS), ...(daysAgo ? [...pick(LUNCHES), ...pick(DINNERS), ...pick(SNACKS)] : [])]
@@ -220,7 +233,7 @@ export async function seedSampleData() {
   const { workouts, sets } = await sampleTraining(today, now, next)
 
   // bulkPut, so seeding twice refreshes the sample instead of doubling it
-  await db.transaction('rw', [db.foods, db.meals, db.entries, db.weights, db.water, db.checkins, db.workouts, db.sets], async () => {
+  await db.transaction('rw', [db.foods, db.meals, db.entries, db.weights, db.waists, db.water, db.checkins, db.workouts, db.sets], async () => {
     await clearSampleData()
     await db.workouts.bulkPut(workouts)
     await db.sets.bulkPut(sets)
@@ -228,6 +241,7 @@ export async function seedSampleData() {
     await db.meals.bulkPut([...meals.values()])
     await db.entries.bulkPut(entries)
     await db.weights.bulkPut(weights)
+    await db.waists.bulkPut(waists)
     await db.water.bulkPut(water)
     await db.checkins.bulkPut(checkins)
   })
@@ -295,7 +309,7 @@ export async function clearSampleData() {
   await db.sets.filter((set) => !!set.sample).delete()
 
   await Promise.all(
-    [db.foods, db.meals, db.entries, db.weights, db.water].map((table) => table.where('id').startsWith(SEED_PREFIX).delete()),
+    [db.foods, db.meals, db.entries, db.weights, db.waists, db.water].map((table) => table.where('id').startsWith(SEED_PREFIX).delete()),
   )
   await db.checkins.filter((checkin) => !!checkin.sample).delete()
 }

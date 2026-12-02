@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { ChevronDown } from 'lucide-vue-next'
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import TargetCalculator from '../components/TargetCalculator.vue'
 import { useSettings } from '../composables/useSettings'
-import type { Settings } from '../lib/db'
+import { exportBackup, importBackup, saveFile } from '../lib/backup'
+import { WEEK } from '../lib/date'
+import { DEFAULT_MEASURE_DAY, type Settings } from '../lib/db'
+import { setMeasureDay } from '../lib/measure'
 import { MACROS, number, numbers } from '../lib/nutrition'
 import { saveSettings } from '../lib/settings'
 
@@ -13,6 +16,7 @@ const MODES = [
 ]
 
 const settings = useSettings()
+const measureDay = computed(() => settings.value.measureDay ?? DEFAULT_MEASURE_DAY)
 
 const toForm = (value: Settings) => ({
   targets: { ...value.targets },
@@ -52,6 +56,55 @@ async function seedSample() {
 async function clearSample() {
   await (await loadSeeder!()).clearSampleData()
   sampleStatus.value = 'Sample data removed.'
+}
+
+const backupStatus = ref('')
+const backupFailed = ref(false)
+
+async function runBackup(task: () => Promise<string>) {
+  backupFailed.value = false
+
+  try {
+    backupStatus.value = await task()
+  } catch (error) {
+    console.error(error)
+    backupFailed.value = true
+    backupStatus.value = error instanceof Error ? error.message : 'Something went wrong. Nothing was changed.'
+  }
+}
+
+// Two taps on purpose. Gathering the photos takes a moment, and iOS only opens the share sheet straight
+// from a tap, so the file is built on the first and handed over on the second
+const backupFile = shallowRef<File>()
+
+const exportData = () =>
+  runBackup(async () => {
+    if (!backupFile.value) {
+      backupFile.value = await exportBackup()
+
+      return 'Backup ready. Tap "Save backup" and choose where to keep it.'
+    }
+
+    await saveFile(backupFile.value)
+    backupFile.value = undefined
+
+    return ''
+  })
+
+function importData(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+
+  if (!file) return
+
+  // Otherwise picking the same file again fires no change event
+  input.value = ''
+
+  return runBackup(async () => {
+    const rows = await importBackup(file)
+
+    return rows ? `Imported ${rows} item${rows === 1 ? '' : 's'}.` : 'Nothing new in that backup. Everything in it is already here.'
+  })
 }
 
 const persisted = ref<boolean>()
@@ -130,6 +183,43 @@ onMounted(async () => (persisted.value = await navigator.storage?.persisted?.())
       <p class="text-xs text-muted">Changes apply from today. Earlier days keep the targets they had.</p>
     </form>
   </details>
+
+  <section class="mb-4 rounded-2xl bg-surface p-4">
+    <h2 class="font-medium">Measure day</h2>
+    <p class="mb-3 text-sm text-muted">Waist and progress photo, once a week. They show on Today from this day until they're done.</p>
+
+    <div class="grid grid-cols-7 gap-1">
+      <button
+        v-for="option in WEEK"
+        :key="option.day"
+        class="rounded-lg border py-2 text-xs"
+        :class="measureDay === option.day ? 'border-accent bg-accent-soft text-accent' : 'border-border text-muted'"
+        :aria-pressed="measureDay === option.day"
+        @click="setMeasureDay(option.day)"
+      >
+        {{ option.label }}
+      </button>
+    </div>
+  </section>
+
+  <section class="mb-4 grid gap-3 rounded-2xl bg-surface p-4">
+    <div>
+      <h2 class="font-medium">Backup</h2>
+      <p class="text-sm text-muted">
+        Everything, photos included, as one file. Importing adds to what's here and keeps whichever copy of an entry was changed last.
+      </p>
+    </div>
+    <div class="grid grid-cols-2 gap-2">
+      <button type="button" class="rounded-lg bg-accent py-2.5 text-sm font-medium text-bg" @click="exportData">
+        {{ backupFile ? 'Save backup' : 'Export' }}
+      </button>
+      <label class="rounded-lg border border-border py-2.5 text-center text-sm">
+        Import
+        <input type="file" accept="application/json,.json" class="sr-only" @change="importData" />
+      </label>
+    </div>
+    <p v-if="backupStatus" class="text-sm" :class="backupFailed ? 'text-danger' : 'text-muted'" :role="backupFailed ? 'alert' : 'status'">{{ backupStatus }}</p>
+  </section>
 
   <section v-if="loadSeeder" class="mb-4 grid gap-3 rounded-2xl border border-dashed border-border p-4">
     <div>

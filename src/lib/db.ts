@@ -76,6 +76,29 @@ export interface Weight extends Syncable {
   kg: number
 }
 
+// Round the navel, first thing in the morning, on the weekly measure day
+export interface Waist extends Syncable {
+  date: string
+  cm: number
+}
+
+// A progress photo's details. The image is in `photoData` under the same id, so listing photos or
+// syncing "changed since" rows never loads the pixels
+export interface Photo extends Syncable {
+  date: string
+  width: number
+  height: number
+  bytes: number
+}
+
+// Local only: sync will upload the image on its own, never inside a row. Photos are never edited, so
+// there's nothing to version. Stored as a buffer because Safari has a history of losing Blobs in IndexedDB
+export interface PhotoData {
+  id: string
+  type: string
+  data: ArrayBuffer
+}
+
 export type Level = 1 | 2 | 3
 
 // How the day went, one row per date. Sleep is the night before, kept as the two clock times
@@ -109,6 +132,9 @@ export interface Settings extends Syncable {
   profile?: Profile
   // The gym days, and every change to them. Unset means DEFAULT_TRAIN_DAYS all along
   trainSchedule?: TrainDays[]
+  // The weekday the waist measurement and progress photo are asked for, 0 being Sunday. Unset means
+  // DEFAULT_MEASURE_DAY
+  measureDay?: number
 }
 
 // The weekdays training is planned for from `from` onwards, 0 being Sunday. Dated, so adding a day
@@ -186,6 +212,9 @@ export const SETTINGS_ID = 'settings'
 // Monday, Tuesday, Thursday, Friday
 export const DEFAULT_TRAIN_DAYS = [1, 2, 4, 5]
 
+// Monday
+export const DEFAULT_MEASURE_DAY = 1
+
 export const DEFAULT_SETTINGS: Settings = {
   id: SETTINGS_ID,
   updatedAt: 0,
@@ -207,6 +236,9 @@ export const db = new Dexie('calorie-tracker') as Dexie & {
   workouts: EntityTable<Workout, 'id'>
   sets: EntityTable<WorkoutSet, 'id'>
   moves: EntityTable<Move, 'id'>
+  waists: EntityTable<Waist, 'id'>
+  photos: EntityTable<Photo, 'id'>
+  photoData: EntityTable<PhotoData, 'id'>
 }
 
 const STORES = {
@@ -247,6 +279,9 @@ db.version(5).stores({
   sets: 'id, workoutId, exerciseId, date, updatedAt',
   moves: 'id, date, updatedAt',
 })
+
+// Waist and progress photos. Only the new tables are listed: Dexie carries the rest over
+db.version(6).stores({ waists: 'id, date, updatedAt', photos: 'id, date, updatedAt', photoData: 'id' })
 
 export const newId = () => crypto.randomUUID()
 

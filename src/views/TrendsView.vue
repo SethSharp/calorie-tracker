@@ -2,7 +2,9 @@
 import { computed, ref } from 'vue'
 import IntakeChart from '../components/IntakeChart.vue'
 import MacroBreakdown from '../components/MacroBreakdown.vue'
+import PhotoTrends from '../components/PhotoTrends.vue'
 import VitaminTrends from '../components/VitaminTrends.vue'
+import WaistTrends from '../components/WaistTrends.vue'
 import WeightChart from '../components/WeightChart.vue'
 import WellbeingTrends from '../components/WellbeingTrends.vue'
 import { useLiveQuery } from '../composables/useLiveQuery'
@@ -128,7 +130,7 @@ const drinkingDays = computed(() => new Set(entries.value.filter((entry) => entr
 
   <p v-else class="mb-3 rounded-2xl bg-surface p-6 text-center text-sm text-muted">Log your weight on the Today tab and the trend starts here.</p>
 
-  <ul v-if="recent.length" class="mb-6 divide-y divide-border rounded-2xl bg-surface px-4">
+  <ul v-if="recent.length" class="divide-y divide-border rounded-2xl bg-surface px-4">
     <li v-for="point in recent" :key="point.date" class="flex items-center justify-between py-2.5 text-sm">
       <span>{{ formatDay(point.date) }}</span>
       <span class="flex items-center gap-3 tabular-nums">
@@ -138,7 +140,15 @@ const drinkingDays = computed(() => new Set(entries.value.filter((entry) => entr
     </li>
   </ul>
 
-  <div class="mb-2 flex items-center justify-between">
+  <h2 class="mt-6 mb-2 text-xs font-medium tracking-wide text-muted uppercase">Waist</h2>
+
+  <WaistTrends />
+
+  <h2 class="mt-6 mb-2 text-xs font-medium tracking-wide text-muted uppercase">Progress photos</h2>
+
+  <PhotoTrends />
+
+  <div class="mt-6 mb-2 flex items-center justify-between">
     <h2 class="text-xs font-medium tracking-wide text-muted uppercase">Eating</h2>
     <div class="flex gap-1">
       <button
