@@ -2,8 +2,11 @@
 import { computed } from 'vue'
 import { fromDateKey } from '../lib/date'
 
-// One point per session: the top set's weight, or its reps for bodyweight work
-const props = defineProps<{ points: { date: string; value: number }[]; unit: string }>()
+// One point per session: the top set's weight, or its reps for bodyweight work. Also draws any other
+// dated measurement, with `label` saying what it is
+const props = withDefaults(defineProps<{ points: { date: string; value: number }[]; unit: string; label?: string }>(), {
+  label: 'Top set per session',
+})
 
 const WIDTH = 320
 const HEIGHT = 140
@@ -29,7 +32,7 @@ const chart = computed(() => {
 
 <template>
   <div class="relative">
-    <svg :viewBox="`0 0 ${WIDTH} ${HEIGHT}`" class="w-full" role="img" :aria-label="`Top set per session, from ${chart.low} to ${chart.high} ${unit}`">
+    <svg :viewBox="`0 0 ${WIDTH} ${HEIGHT}`" class="w-full" role="img" :aria-label="`${label}, from ${chart.low} to ${chart.high} ${unit}`">
       <polyline :points="chart.line" fill="none" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" class="stroke-accent" />
       <circle v-for="(dot, i) in chart.dots" :key="i" v-bind="dot" r="3" class="fill-accent" />
     </svg>
