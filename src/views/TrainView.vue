@@ -52,7 +52,8 @@ const UNDER_WAY_MS = 2 * 60 * 60_000
 
 // A late session that runs past midnight stays on screen instead of flipping to the new, empty day
 watch(today, (_, before) => {
-  const underWay = sets.value.some((set) => set.date === before && Date.now() - set.updatedAt < UNDER_WAY_MS)
+  const recent = (row: { date: string; updatedAt: number }) => row.date === before && Date.now() - row.updatedAt < UNDER_WAY_MS
+  const underWay = sets.value.some(recent) || drafts.value.some(recent)
 
   if (!route.query.date && underWay) router.replace({ query: { date: before } })
 })
@@ -108,16 +109,16 @@ const session = computed(() => routine.value ?? (saved.value ? { id: saved.value
 const daySets = computed(() => sets.value.filter((set) => set.date === date.value))
 
 // The day's own exercises if any were changed, else the session's. Then anything else logged that day
-// (the session may have been edited since). Plain copies, since they get written back when changed
+// (the session may have been edited since), shown but never saved into the day's list
 const items = computed<RoutineItem[]>(() => {
   const planned = saved.value?.items ?? routine.value?.items ?? []
   const extra = [...new Set(daySets.value.map((set) => set.exerciseId))].filter((id) => !planned.some((item) => item.exerciseId === id))
 
-  return [
-    ...planned.map(({ exerciseId, sets, repMin, repMax }) => ({ exerciseId, sets, repMin, repMax })),
-    ...extra.map((exerciseId) => ({ exerciseId, sets: 0, repMin: 0, repMax: 0 })),
-  ]
+  return [...planned, ...extra.map((exerciseId) => ({ exerciseId, sets: 0, repMin: 0, repMax: 0 }))]
 })
+
+// What the day's list falls back to when it has none of its own
+const sessionItems = computed(() => routine.value?.items ?? [])
 
 const taken = computed(() => items.value.map((item) => item.exerciseId))
 
@@ -139,7 +140,9 @@ const goTo = (key: string) => router.replace({ query: key === today.value ? {} :
 function choose(id: string) {
   const next = routines.value.find((candidate) => candidate.id === id)
 
-  if (!next) return
+  if (!next || next.id === routine.value?.id) return
+
+  if (saved.value?.items && !confirm(`Switch to ${next.name}? The changes to this day's exercises are dropped. Sets already logged are kept.`)) return
 
   // A draft is dropped, so the picked session takes over from it and logging carries on
   if (saved.value) setRoutine(date.value, next)
@@ -149,9 +152,9 @@ function choose(id: string) {
   started.value = true
 }
 
-const swap = (index: number, exerciseId: string) => swapExercise(date.value, session.value!, items.value, index, exerciseId)
+const swap = (from: string, to: string) => swapExercise(date.value, session.value!, sessionItems.value, from, to)
 
-const remove = (index: number) => removeExercise(date.value, session.value!, items.value, index)
+const remove = (exerciseId: string) => removeExercise(date.value, session.value!, sessionItems.value, exerciseId)
 
 // An exercise added to the day takes the sets and reps it has in the programme, if it's in there
 function add(exerciseId: string) {
@@ -159,7 +162,7 @@ function add(exerciseId: string) {
   const { sets, repMin, repMax } = planned ?? { sets: 3, repMin: 8, repMax: 12 }
 
   adding.value = false
-  addExercise(date.value, session.value!, items.value, { exerciseId, sets, repMin, repMax })
+  addExercise(date.value, session.value!, sessionItems.value, { exerciseId, sets, repMin, repMax })
 }
 </script>
 
@@ -204,7 +207,7 @@ function add(exerciseId: string) {
       <template v-else-if="day.status === 'due'">
         <h2 class="font-medium">{{ routine?.name }}</h2>
         <p class="text-sm text-muted">Today's session. Tick each set as you go.</p>
-        <button v-if="freeDay" class="mt-2 text-sm text-accent" @click="moveDay(date, freeDay)">Can't make it? Move to {{ weekday(freeDay) }}</button>
+        <button v-if="freeDay && !draft" class="mt-2 text-sm text-accent" @click="moveDay(date, freeDay)">Can't make it? Move to {{ weekday(freeDay) }}</button>
       </template>
 
       <template v-else-if="day.status === 'moved'">
@@ -263,7 +266,7 @@ function add(exerciseId: string) {
 
       <div v-if="logging && session" class="grid gap-3">
         <ExerciseCard
-          v-for="(item, index) in items"
+          v-for="item in items"
           :key="`${date}-${item.exerciseId}`"
           :date
           :routine="session"
@@ -271,9 +274,10 @@ function add(exerciseId: string) {
           :exercise="exercisesById.get(item.exerciseId)"
           :logged="daySets.filter((set) => set.exerciseId === item.exerciseId)"
           :last="lastSets(sets, item.exerciseId, date)"
+          :history="sets.filter((set) => set.exerciseId === item.exerciseId)"
           :taken
-          @swap="swap(index, $event)"
-          @remove="remove(index)"
+          @swap="swap(item.exerciseId, $event)"
+          @remove="remove(item.exerciseId)"
         />
 
         <section v-if="adding" class="rounded-2xl bg-surface p-4">

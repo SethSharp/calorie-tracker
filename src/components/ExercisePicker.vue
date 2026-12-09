@@ -30,20 +30,49 @@ const matches = computed(() => {
 
   if (!lower) return []
 
+  // The exact name first, then names starting with it, then the rest
+  const rank = (name: string) => (name === lower ? 0 : name.startsWith(lower) ? 1 : 2)
+
   return exercises.value
     .filter((exercise) => !props.exclude.includes(exercise.id) && exercise.name.toLowerCase().includes(lower))
-    .sort((a, b) => a.name.localeCompare(b.name))
+    .sort((a, b) => rank(a.name.toLowerCase()) - rank(b.name.toLowerCase()) || a.name.localeCompare(b.name))
     .slice(0, SEARCH_LIMIT)
 })
 
 // Offered unless an exercise already has exactly this name
 const isNew = computed(() => !!term.value && !exercises.value.some((exercise) => exercise.name.toLowerCase() === term.value.toLowerCase()))
 
+// Typed, but every exercise of that name is already in the session
+const alreadyIn = computed(() => !!term.value && !matches.value.length && !isNew.value)
+
+// A second tap before the first is saved would add the exercise twice
+let creating = false
+
 async function create() {
+  if (creating) return
+
+  creating = true
+
   const id = newId()
 
-  await db.exercises.add({ id, name: term.value, updatedAt: Date.now() })
+  try {
+    await db.exercises.add({ id, name: term.value, updatedAt: Date.now() })
+  } catch (error) {
+    creating = false
+    throw error
+  }
+
   emit('pick', id)
+}
+
+// Enter only acts when it's clear what was meant: the exact name, the only match, or a new name with
+// nothing like it. Otherwise it's a tap on the list
+function submit() {
+  const exact = matches.value.find((exercise) => exercise.name.toLowerCase() === term.value.toLowerCase())
+  const choice = exact ?? (matches.value.length === 1 ? matches.value[0] : undefined)
+
+  if (choice) emit('pick', choice.id)
+  else if (isNew.value && !matches.value.length) create()
 }
 
 const root = useTemplateRef('root')
@@ -71,7 +100,7 @@ watch(
 <template>
   <div ref="root" class="scroll-mt-4">
     <div class="flex items-center gap-2">
-      <input ref="input" v-model="search" type="search" :placeholder class="min-w-0 flex-1" @keydown.enter.prevent @keydown.esc="emit('cancel')" />
+      <input ref="input" v-model="search" type="search" :placeholder class="min-w-0 flex-1" @keydown.enter.prevent="submit" @keydown.esc="emit('cancel')" />
       <button type="button" class="shrink-0 px-1 text-sm text-muted" @click="emit('cancel')">Cancel</button>
     </div>
 
@@ -89,5 +118,6 @@ watch(
         </button>
       </li>
     </ul>
+    <p v-else-if="alreadyIn" class="mt-2 text-sm text-muted">Already in today's session.</p>
   </div>
 </template>

@@ -1,4 +1,5 @@
 import { dayRange, fromDateKey, shiftDate } from './date'
+import { dueFrom } from './measure'
 import {
   db,
   DEFAULT_SETTINGS,
@@ -164,7 +165,7 @@ export function lastSets(sets: WorkoutSet[], exerciseId: string, date: string): 
 
 // Every planned set reached the top of the rep range, so the weight can go up
 export const readyForMore = (item: RoutineItem, last: WorkoutSet[]) =>
-  last.length >= item.sets && last.every((set) => set.reps >= item.repMax)
+  item.sets > 0 && last.length >= item.sets && last.every((set) => set.reps >= item.repMax)
 
 const formatKg = (kg: number) => String(Math.round(kg * 100) / 100)
 
@@ -191,6 +192,25 @@ export function topSet(sets: WorkoutSet[]): WorkoutSet | undefined {
 
     return kg > bestKg || (kg === bestKg && set.reps > best.reps) ? set : best
   }, undefined)
+}
+
+// The mean per set for each Monday-to-Sunday week, oldest first: weight, or reps for bodyweight work
+export function weeklyAverages(sets: WorkoutSet[], bodyweight: boolean): { week: string; value: number; sets: number }[] {
+  const weeks = new Map<string, number[]>()
+
+  for (const set of sets) {
+    const value = bodyweight ? set.reps : set.kg
+
+    if (value === undefined) continue
+
+    const week = dueFrom(set.date, 1)
+
+    weeks.set(week, [...(weeks.get(week) ?? []), value])
+  }
+
+  return [...weeks]
+    .map(([week, values]) => ({ week, value: Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * 10) / 10, sets: values.length }))
+    .sort((a, b) => a.week.localeCompare(b.week))
 }
 
 type Session = Pick<Routine, 'id' | 'name'>
@@ -259,6 +279,16 @@ export function setRoutine(date: string, routine: Routine) {
   })
 }
 
+// The day's exercises as stored now: its own list, else the session's. Read inside each change's
+// transaction, so two quick edits build on each other instead of the second undoing the first. Plain
+// copies, ready to write back
+async function currentItems(date: string, sessionItems: RoutineItem[]): Promise<RoutineItem[]> {
+  const workout = await db.workouts.get(workoutId(date))
+  const items = (workout && isLive(workout) && workout.items) || sessionItems
+
+  return items.map(({ exerciseId, sets, repMin, repMax }) => ({ exerciseId, sets, repMin, repMax }))
+}
+
 // Stores the day's own list of exercises, starting a draft if nothing is logged yet
 async function saveItems(date: string, session: Session, items: RoutineItem[]) {
   const id = workoutId(date)
@@ -281,40 +311,49 @@ const loggedOn = (date: string, exerciseId: string) =>
     .toArray()
     .then((sets) => sets.sort(bySet))
 
-// Puts another exercise in an item's place for the day. Sets already logged move with it, after any the
-// new exercise already has, so a set logged against the wrong exercise can be put right
-export function swapExercise(date: string, session: Session, items: RoutineItem[], index: number, exerciseId: string) {
+// Puts another exercise in one's place for the day. Sets already logged move with it, so a set logged
+// against the wrong exercise can be put right. An exercise only logged, not in the list, just has its
+// sets moved
+export function swapExercise(date: string, session: Session, sessionItems: RoutineItem[], from: string, to: string) {
   return db.transaction('rw', db.workouts, db.sets, async () => {
-    const from = items[index].exerciseId
+    const items = await currentItems(date, sessionItems)
     const moving = await loggedOn(date, from)
-    const after = Math.max(0, ...(await loggedOn(date, exerciseId)).map((set) => set.set))
+    const after = Math.max(0, ...(await loggedOn(date, to)).map((set) => set.set))
     const now = Date.now()
 
-    await saveItems(
-      date,
-      session,
-      items.map((item, position) => (position === index ? { ...item, exerciseId } : item)),
-    )
+    if (items.some((item) => item.exerciseId === to)) return
+
+    if (items.some((item) => item.exerciseId === from)) {
+      await saveItems(
+        date,
+        session,
+        items.map((item) => (item.exerciseId === from ? { ...item, exerciseId: to } : item)),
+      )
+    }
 
     for (const [offset, set] of moving.entries()) {
       const number = after + offset + 1
 
       await db.sets.update(set.id, tombstone())
-      await db.sets.put({ ...set, id: setId(date, exerciseId, number), exerciseId, set: number, updatedAt: now })
+      // Moved by hand, so no longer sample data for "Remove sample" to clear
+      await db.sets.put({ ...set, id: setId(date, to, number), exerciseId: to, set: number, sample: undefined, updatedAt: now })
     }
   })
 }
 
 // Drops an exercise from the day, along with any sets logged for it
-export function removeExercise(date: string, session: Session, items: RoutineItem[], index: number) {
+export function removeExercise(date: string, session: Session, sessionItems: RoutineItem[], exerciseId: string) {
   return db.transaction('rw', db.workouts, db.sets, async () => {
-    const logged = await loggedOn(date, items[index].exerciseId)
+    const items = await currentItems(date, sessionItems)
+    const logged = await loggedOn(date, exerciseId)
 
-    await saveItems(
-      date,
-      session,
-      items.filter((_, position) => position !== index),
-    )
+    if (items.some((item) => item.exerciseId === exerciseId)) {
+      await saveItems(
+        date,
+        session,
+        items.filter((item) => item.exerciseId !== exerciseId),
+      )
+    }
 
     if (!logged.length) return
 
@@ -323,8 +362,13 @@ export function removeExercise(date: string, session: Session, items: RoutineIte
   })
 }
 
-export const addExercise = (date: string, session: Session, items: RoutineItem[], item: RoutineItem) =>
-  db.transaction('rw', db.workouts, () => saveItems(date, session, [...items, item]))
+export function addExercise(date: string, session: Session, sessionItems: RoutineItem[], item: RoutineItem) {
+  return db.transaction('rw', db.workouts, async () => {
+    const items = await currentItems(date, sessionItems)
+
+    if (!items.some((other) => other.exerciseId === item.exerciseId)) await saveItems(date, session, [...items, item])
+  })
+}
 
 export function finishWorkout(date: string) {
   const now = Date.now()
