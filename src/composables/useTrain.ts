@@ -14,11 +14,14 @@ export function useTrain() {
   const loaded = computed(() => !!stored.value)
   // Deleted exercises stay in the lookup, so old workouts can still name what was done
   const exercises = useLiveQuery(() => db.exercises.toArray(), [])
-  const workouts = useLiveQuery(() => db.workouts.filter(isLive).toArray(), [])
+  const allWorkouts = useLiveQuery(() => db.workouts.filter(isLive).toArray(), [])
+  // Days trained. Drafts are days whose exercises were changed with nothing logged yet
+  const workouts = computed(() => allWorkouts.value.filter((workout) => !workout.draft))
+  const drafts = computed(() => allWorkouts.value.filter((workout) => !!workout.draft))
   const moves = useLiveQuery(() => db.moves.filter(isLive).toArray(), [])
 
   const exercisesById = computed(() => new Map(exercises.value.map((exercise) => [exercise.id, exercise])))
   const schedule = computed(() => settings.value.trainSchedule)
 
-  return { routines, loaded, exercises, exercisesById, workouts, moves, schedule }
+  return { routines, loaded, exercises, exercisesById, workouts, drafts, moves, schedule }
 }

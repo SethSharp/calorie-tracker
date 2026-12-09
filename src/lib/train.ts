@@ -193,13 +193,15 @@ export function topSet(sets: WorkoutSet[]): WorkoutSet | undefined {
   }, undefined)
 }
 
+type Session = Pick<Routine, 'id' | 'name'>
+
 export const workoutId = (date: string) => `workout-${date}`
 
 const setId = (date: string, exerciseId: string, set: number) => `set-${date}-${exerciseId}-${set}`
 
 // Ids are built from the day, exercise and set number, so a double tap rewrites the same row. The day's
 // workout is created by its first set
-export function logSet(date: string, routine: Pick<Routine, 'id' | 'name'>, exerciseId: string, set: number, values: { kg?: number; reps: number }) {
+export function logSet(date: string, routine: Session, exerciseId: string, set: number, values: { kg?: number; reps: number }) {
   return db.transaction('rw', db.workouts, db.sets, async () => {
     const now = Date.now()
     const id = workoutId(date)
@@ -207,28 +209,122 @@ export function logSet(date: string, routine: Pick<Routine, 'id' | 'name'>, exer
 
     if (!workout || !isLive(workout)) {
       await db.workouts.put({ id, date, routineId: routine.id, name: routine.name, startedAt: now, updatedAt: now })
-    } else if (workout.sample) {
-      // A real set makes it a real workout, which "Remove sample" must leave alone
-      await db.workouts.update(id, { sample: undefined, updatedAt: now })
+    } else if (workout.sample || workout.draft) {
+      // A real set makes it a real workout, which "Remove sample" must leave alone. A draft starts now
+      await db.workouts.update(id, {
+        sample: undefined,
+        draft: undefined,
+        startedAt: workout.draft ? now : workout.startedAt,
+        updatedAt: now,
+      })
     }
 
     await db.sets.put({ id: setId(date, exerciseId, set), workoutId: id, exerciseId, date, set, ...values, updatedAt: now })
   })
 }
 
+// After the last set goes, a day with exercises of its own goes back to being a draft so the changes
+// stay. Otherwise the workout goes too
+async function settle(id: string) {
+  const left = await db.sets.where('workoutId').equals(id).filter(isLive).count()
+
+  if (left) return
+
+  const workout = await db.workouts.get(id)
+
+  if (workout?.items) await db.workouts.update(id, { draft: true, finishedAt: undefined, updatedAt: Date.now() })
+  else await db.workouts.update(id, tombstone())
+}
+
 // Removing the last set removes the workout, so an accidental tap doesn't leave the day marked as trained
 export function removeSet(set: WorkoutSet) {
   return db.transaction('rw', db.workouts, db.sets, async () => {
     await db.sets.update(set.id, tombstone())
-
-    const left = await db.sets.where('workoutId').equals(set.workoutId).filter(isLive).count()
-
-    if (!left) await db.workouts.update(set.workoutId, tombstone())
+    await settle(set.workoutId)
   })
 }
 
-export const setRoutine = (date: string, routine: Routine) =>
-  db.workouts.update(workoutId(date), { routineId: routine.id, name: routine.name, updatedAt: Date.now() })
+// Picking a session fills the day with its exercises, dropping any changes made to the day. A draft
+// has nothing logged, so it simply goes
+export function setRoutine(date: string, routine: Routine) {
+  const id = workoutId(date)
+
+  return db.transaction('rw', db.workouts, async () => {
+    const workout = await db.workouts.get(id)
+
+    if (!workout || !isLive(workout)) return
+    if (workout.draft) return db.workouts.update(id, tombstone())
+
+    await db.workouts.update(id, { routineId: routine.id, name: routine.name, items: undefined, updatedAt: Date.now() })
+  })
+}
+
+// Stores the day's own list of exercises, starting a draft if nothing is logged yet
+async function saveItems(date: string, session: Session, items: RoutineItem[]) {
+  const id = workoutId(date)
+  const workout = await db.workouts.get(id)
+  const now = Date.now()
+
+  if (!workout || !isLive(workout)) {
+    await db.workouts.put({ id, date, routineId: session.id, name: session.name, items, draft: true, startedAt: now, updatedAt: now })
+  } else {
+    await db.workouts.update(id, { items, sample: undefined, updatedAt: now })
+  }
+}
+
+// The day's sets of an exercise, in order
+const loggedOn = (date: string, exerciseId: string) =>
+  db.sets
+    .where('workoutId')
+    .equals(workoutId(date))
+    .filter((set) => isLive(set) && set.exerciseId === exerciseId)
+    .toArray()
+    .then((sets) => sets.sort(bySet))
+
+// Puts another exercise in an item's place for the day. Sets already logged move with it, after any the
+// new exercise already has, so a set logged against the wrong exercise can be put right
+export function swapExercise(date: string, session: Session, items: RoutineItem[], index: number, exerciseId: string) {
+  return db.transaction('rw', db.workouts, db.sets, async () => {
+    const from = items[index].exerciseId
+    const moving = await loggedOn(date, from)
+    const after = Math.max(0, ...(await loggedOn(date, exerciseId)).map((set) => set.set))
+    const now = Date.now()
+
+    await saveItems(
+      date,
+      session,
+      items.map((item, position) => (position === index ? { ...item, exerciseId } : item)),
+    )
+
+    for (const [offset, set] of moving.entries()) {
+      const number = after + offset + 1
+
+      await db.sets.update(set.id, tombstone())
+      await db.sets.put({ ...set, id: setId(date, exerciseId, number), exerciseId, set: number, updatedAt: now })
+    }
+  })
+}
+
+// Drops an exercise from the day, along with any sets logged for it
+export function removeExercise(date: string, session: Session, items: RoutineItem[], index: number) {
+  return db.transaction('rw', db.workouts, db.sets, async () => {
+    const logged = await loggedOn(date, items[index].exerciseId)
+
+    await saveItems(
+      date,
+      session,
+      items.filter((_, position) => position !== index),
+    )
+
+    if (!logged.length) return
+
+    await db.sets.bulkUpdate(logged.map((set) => ({ key: set.id, changes: tombstone() })))
+    await settle(workoutId(date))
+  })
+}
+
+export const addExercise = (date: string, session: Session, items: RoutineItem[], item: RoutineItem) =>
+  db.transaction('rw', db.workouts, () => saveItems(date, session, [...items, item]))
 
 export function finishWorkout(date: string) {
   const now = Date.now()

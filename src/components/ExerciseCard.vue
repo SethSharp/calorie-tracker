@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { Check, Minus, Plus, TrendingUp } from 'lucide-vue-next'
+import { ArrowLeftRight, Check, Minus, Plus, TrendingUp, X } from 'lucide-vue-next'
 import { computed, reactive, ref } from 'vue'
 import type { Exercise, Routine, RoutineItem, WorkoutSet } from '../lib/db'
 import { bySet, formatSets, logSet, readyForMore, removeSet } from '../lib/train'
+import ExercisePicker from './ExercisePicker.vue'
 
 // One exercise of the day's session. Each set comes filled in from last time: tick it if that's what
 // was done, or change the numbers first
@@ -15,7 +16,30 @@ const props = defineProps<{
   logged: WorkoutSet[]
   // The sets from the last session it was done in
   last: WorkoutSet[]
+  // Every exercise in the day's session, which a swap can't pick
+  taken: string[]
 }>()
+
+const emit = defineEmits<{
+  swap: [exerciseId: string]
+  remove: []
+}>()
+
+const swapping = ref(false)
+
+function pickSwap(exerciseId: string) {
+  swapping.value = false
+  emit('swap', exerciseId)
+}
+
+function remove() {
+  const count = props.logged.length
+  const name = props.exercise?.name ?? 'this exercise'
+
+  if (count && !confirm(`Remove ${name} from today? The ${count} set${count === 1 ? '' : 's'} logged for it go too.`)) return
+
+  emit('remove')
+}
 
 interface Draft {
   kg?: number
@@ -123,8 +147,25 @@ function toggle(row: Row) {
           <span v-else-if="target"> · first time</span>
         </p>
       </div>
-      <Check v-if="complete" class="size-5 shrink-0 text-accent" aria-label="All sets done" />
+      <div class="-mt-1 -mr-2 flex shrink-0 items-center">
+        <Check v-if="complete" class="mr-1 size-5 text-accent" aria-label="All sets done" />
+        <button type="button" class="p-1.5 text-muted" :aria-pressed="swapping" aria-label="Swap for another exercise" @click="swapping = !swapping">
+          <ArrowLeftRight class="size-4" />
+        </button>
+        <button type="button" class="p-1.5 text-muted" aria-label="Remove from today" @click="remove">
+          <X class="size-4" />
+        </button>
+      </div>
     </header>
+
+    <ExercisePicker
+      v-if="swapping"
+      class="mb-3"
+      :placeholder="`Swap ${exercise?.name ?? 'exercise'} for…`"
+      :exclude="taken"
+      @pick="pickSwap"
+      @cancel="swapping = false"
+    />
 
     <p v-if="!complete && !bodyweight && readyForMore(item, last)" class="mb-2 flex items-center gap-1.5 rounded-lg bg-accent-soft px-2.5 py-1.5 text-xs text-accent">
       <TrendingUp class="size-3.5 shrink-0" /> Top of the range on every set last time. Add weight.

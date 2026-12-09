@@ -78,7 +78,7 @@ function rename(event: Event) {
     <label class="grid gap-1 text-sm">
       <span class="text-muted">Name</span>
       <input :value="exercise.name" @change="rename" />
-      <span class="text-xs text-muted">Renaming keeps the history. To swap in a different exercise, edit the session in Programme.</span>
+      <span class="text-xs text-muted">Renaming keeps the history. To do a different exercise for a day, swap it on Train. To change it for good, edit the session in Programme.</span>
     </label>
 
     <label class="flex items-center justify-between gap-3 text-sm">

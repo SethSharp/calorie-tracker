@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { SlidersHorizontal } from 'lucide-vue-next'
+import { Plus, SlidersHorizontal } from 'lucide-vue-next'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ExerciseCard from '../components/ExerciseCard.vue'
+import ExercisePicker from '../components/ExercisePicker.vue'
 import TrainStrip from '../components/TrainStrip.vue'
 import { useLiveQuery } from '../composables/useLiveQuery'
 import { useToday } from '../composables/useToday'
@@ -10,7 +11,22 @@ import { useTrain } from '../composables/useTrain'
 import { dayRange, formatDay, fromDateKey, isDateKey, shiftDate, toDateKey } from '../lib/date'
 import { db, isLive, type RoutineItem } from '../lib/db'
 import { ensureProgramme } from '../lib/programme'
-import { buildPlan, finishWorkout, MAKE_UP_DAYS, lastSets, moveDay, nextFreeDay, owedOn, routineFor, setRoutine, undoMove, type PlanDay } from '../lib/train'
+import {
+  addExercise,
+  buildPlan,
+  finishWorkout,
+  MAKE_UP_DAYS,
+  lastSets,
+  moveDay,
+  nextFreeDay,
+  owedOn,
+  removeExercise,
+  routineFor,
+  setRoutine,
+  swapExercise,
+  undoMove,
+  type PlanDay,
+} from '../lib/train'
 
 const DAYS_BACK = 14
 const DAYS_AHEAD = 7
@@ -21,7 +37,7 @@ const router = useRouter()
 const today = useToday()
 const date = computed(() => (isDateKey(route.query.date) ? route.query.date : today.value))
 
-const { routines, loaded, exercisesById, workouts, moves, schedule } = useTrain()
+const { routines, loaded, exercisesById, workouts, drafts, moves, schedule } = useTrain()
 const sets = useLiveQuery(() => db.sets.filter(isLive).toArray(), [])
 
 const seeded = ref(false)
@@ -59,6 +75,8 @@ const stripDays = computed(() =>
 
 const day = computed<PlanDay>(() => planByDate.value.get(date.value) ?? { date: date.value, status: 'rest' })
 const workout = computed(() => workouts.value.find((candidate) => candidate.date === date.value))
+const draft = computed(() => drafts.value.find((candidate) => candidate.date === date.value))
+const saved = computed(() => workout.value ?? draft.value)
 const owed = computed(() => owedOn(plan.value, today.value))
 const upcoming = computed(() => plan.value.find((candidate) => candidate.date > today.value && candidate.status === 'upcoming'))
 const freeDay = computed(() => nextFreeDay(date.value, input.value))
@@ -66,15 +84,17 @@ const freeDay = computed(() => nextFreeDay(date.value, input.value))
 // A session chosen by hand, and whether one was started on a day that had none planned
 const picked = ref<string>()
 const started = ref(false)
+const adding = ref(false)
 
 watch(date, () => {
   picked.value = undefined
   started.value = false
+  adding.value = false
 })
 
 // What's on the cards: the logged workout's session, else the one picked, else the rotation's next
 const routine = computed(() => {
-  if (workout.value) return routines.value.find((candidate) => candidate.id === workout.value!.routineId)
+  if (saved.value) return routines.value.find((candidate) => candidate.id === saved.value!.routineId)
 
   return (
     routines.value.find((candidate) => candidate.id === (picked.value ?? day.value.routineId)) ??
@@ -83,19 +103,25 @@ const routine = computed(() => {
 })
 
 // Sets are logged against this. A workout whose session has since been deleted keeps its own name
-const session = computed(() => routine.value ?? (workout.value ? { id: workout.value.routineId, name: workout.value.name } : undefined))
+const session = computed(() => routine.value ?? (saved.value ? { id: saved.value.routineId, name: saved.value.name } : undefined))
 
 const daySets = computed(() => sets.value.filter((set) => set.date === date.value))
 
-// The session's exercises, then anything else logged that day (the session may have been edited since)
+// The day's own exercises if any were changed, else the session's. Then anything else logged that day
+// (the session may have been edited since). Plain copies, since they get written back when changed
 const items = computed<RoutineItem[]>(() => {
-  const planned = routine.value?.items ?? []
+  const planned = saved.value?.items ?? routine.value?.items ?? []
   const extra = [...new Set(daySets.value.map((set) => set.exerciseId))].filter((id) => !planned.some((item) => item.exerciseId === id))
 
-  return [...planned, ...extra.map((exerciseId) => ({ exerciseId, sets: 0, repMin: 0, repMax: 0 }))]
+  return [
+    ...planned.map(({ exerciseId, sets, repMin, repMax }) => ({ exerciseId, sets, repMin, repMax })),
+    ...extra.map((exerciseId) => ({ exerciseId, sets: 0, repMin: 0, repMax: 0 })),
+  ]
 })
 
-const logging = computed(() => date.value <= today.value && (!!workout.value || started.value || day.value.status === 'due'))
+const taken = computed(() => items.value.map((item) => item.exerciseId))
+
+const logging = computed(() => date.value <= today.value && (!!saved.value || started.value || day.value.status === 'due'))
 
 // Only for a session logged as it happened. One typed in afterwards has no real start time
 const minutes = computed(() => {
@@ -115,8 +141,25 @@ function choose(id: string) {
 
   if (!next) return
 
-  if (workout.value) setRoutine(date.value, next)
-  else picked.value = id
+  // A draft is dropped, so the picked session takes over from it and logging carries on
+  if (saved.value) setRoutine(date.value, next)
+  if (workout.value) return
+
+  picked.value = id
+  started.value = true
+}
+
+const swap = (index: number, exerciseId: string) => swapExercise(date.value, session.value!, items.value, index, exerciseId)
+
+const remove = (index: number) => removeExercise(date.value, session.value!, items.value, index)
+
+// An exercise added to the day takes the sets and reps it has in the programme, if it's in there
+function add(exerciseId: string) {
+  const planned = routines.value.flatMap((candidate) => candidate.items).find((item) => item.exerciseId === exerciseId)
+  const { sets, repMin, repMax } = planned ?? { sets: 3, repMin: 8, repMax: 12 }
+
+  adding.value = false
+  addExercise(date.value, session.value!, items.value, { exerciseId, sets, repMin, repMax })
 }
 </script>
 
@@ -220,7 +263,7 @@ function choose(id: string) {
 
       <div v-if="logging && session" class="grid gap-3">
         <ExerciseCard
-          v-for="item in items"
+          v-for="(item, index) in items"
           :key="`${date}-${item.exerciseId}`"
           :date
           :routine="session"
@@ -228,7 +271,17 @@ function choose(id: string) {
           :exercise="exercisesById.get(item.exerciseId)"
           :logged="daySets.filter((set) => set.exerciseId === item.exerciseId)"
           :last="lastSets(sets, item.exerciseId, date)"
+          :taken
+          @swap="swap(index, $event)"
+          @remove="remove(index)"
         />
+
+        <section v-if="adding" class="rounded-2xl bg-surface p-4">
+          <ExercisePicker placeholder="Search exercises to add one" :exclude="taken" @pick="add" @cancel="adding = false" />
+        </section>
+        <button v-else class="flex items-center justify-center gap-1.5 rounded-lg border border-border py-2.5 text-sm" @click="adding = true">
+          <Plus class="size-4" /> Add exercise
+        </button>
 
         <button
           v-if="workout && !workout.finishedAt"
