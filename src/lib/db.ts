@@ -177,12 +177,16 @@ export interface Routine extends Syncable {
   items: RoutineItem[]
 }
 
-// One per day, created by the first set logged and removed with the last
+// One per day, created by the first set logged and removed with the last. A day whose exercises were
+// changed before anything was logged is kept as a draft, which doesn't count as trained
 export interface Workout extends Syncable {
   date: string
   routineId: string
   // Snapshot, so history still reads properly after a routine is renamed or deleted
   name: string
+  // The day's own exercises, once one was swapped, removed or added. Unset means the session's
+  items?: RoutineItem[]
+  draft?: boolean
   startedAt: number
   finishedAt?: number
   // Set by the dev seeder. Workout and set ids come from the date, so this is how sample rows are told apart

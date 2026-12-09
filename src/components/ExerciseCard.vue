@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { Check, Minus, Plus, TrendingUp } from 'lucide-vue-next'
+import { ArrowLeftRight, Check, Info, Minus, Plus, TrendingUp, X } from 'lucide-vue-next'
 import { computed, reactive, ref } from 'vue'
 import type { Exercise, Routine, RoutineItem, WorkoutSet } from '../lib/db'
-import { bySet, formatSets, logSet, readyForMore, removeSet } from '../lib/train'
+import { fromDateKey, shiftDate, toDateKey } from '../lib/date'
+import { dueFrom } from '../lib/measure'
+import { bySet, formatSets, logSet, readyForMore, removeSet, weeklyAverages } from '../lib/train'
+import ExercisePicker from './ExercisePicker.vue'
+import LiftChart from './LiftChart.vue'
 
 // One exercise of the day's session. Each set comes filled in from last time: tick it if that's what
 // was done, or change the numbers first
@@ -15,7 +19,58 @@ const props = defineProps<{
   logged: WorkoutSet[]
   // The sets from the last session it was done in
   last: WorkoutSet[]
+  // Every set ever logged of it, for the weekly trend
+  history: WorkoutSet[]
+  // Every exercise in the day's session, which a swap can't pick
+  taken: string[]
 }>()
+
+const emit = defineEmits<{
+  swap: [exerciseId: string]
+  remove: []
+}>()
+
+const swapping = ref(false)
+const showTrend = ref(false)
+
+// How many weeks the list under the chart shows, newest first
+const RECENT_WEEKS = 6
+
+const weeks = computed(() => (showTrend.value ? weeklyAverages(props.history, !!props.exercise?.bodyweight) : []))
+const thisWeek = computed(() => dueFrom(toDateKey(), 1))
+// The week still under way would drag the line down with a light start, so the chart is finished weeks
+const points = computed(() => weeks.value.filter((week) => week.week < thisWeek.value).map((week) => ({ date: week.week, value: week.value })))
+const unit = computed(() => (props.exercise?.bodyweight ? 'reps' : 'kg'))
+
+// Each week against the one straight before it. None for the week under way, or after a week off
+const recent = computed(() =>
+  weeks.value
+    .map((week, index) => {
+      const before = weeks.value[index - 1]
+      const comparable = !!before && shiftDate(before.week, 7) === week.week && week.week < thisWeek.value
+
+      return { ...week, change: comparable ? Math.round((week.value - before.value) * 10) / 10 : undefined }
+    })
+    .slice(-RECENT_WEEKS)
+    .reverse(),
+)
+
+const weekOf = (key: string) =>
+  key === thisWeek.value ? 'This week so far' : `Week of ${fromDateKey(key).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}`
+
+function pickSwap(exerciseId: string) {
+  swapping.value = false
+  emit('swap', exerciseId)
+}
+
+function remove() {
+  const count = props.logged.length
+  const name = props.exercise?.name ?? 'this exercise'
+
+  if (count && !confirm(`Remove ${name} from today? The ${count} set${count === 1 ? '' : 's'} logged for it go too.`)) return
+
+  emit('remove')
+}
 
 interface Draft {
   kg?: number
@@ -123,8 +178,56 @@ function toggle(row: Row) {
           <span v-else-if="target"> · first time</span>
         </p>
       </div>
-      <Check v-if="complete" class="size-5 shrink-0 text-accent" aria-label="All sets done" />
+      <div class="-mt-1.5 -mr-2 flex shrink-0 items-center">
+        <Check v-if="complete" class="mr-1 size-5 text-accent" aria-label="All sets done" />
+        <button
+          type="button"
+          class="p-2"
+          :class="showTrend ? 'text-accent' : 'text-muted'"
+          :aria-pressed="showTrend"
+          aria-label="Weekly trend"
+          @click="showTrend = !showTrend"
+        >
+          <Info class="size-4" />
+        </button>
+        <button type="button" class="p-2" :class="swapping ? 'text-accent' : 'text-muted'" :aria-pressed="swapping" aria-label="Swap for another exercise" @click="swapping = !swapping">
+          <ArrowLeftRight class="size-4" />
+        </button>
+        <button type="button" class="p-2 text-muted" aria-label="Remove from today" @click="remove">
+          <X class="size-4" />
+        </button>
+      </div>
     </header>
+
+    <div v-if="showTrend" class="mb-3 rounded-lg bg-bg p-3">
+      <p class="mb-2 text-xs text-muted">Average {{ bodyweight ? 'reps' : 'weight' }} per set, by week</p>
+
+      <template v-if="weeks.length">
+        <LiftChart v-if="points.length > 1" class="mb-2" :points :unit label="Average per set, by week" />
+
+        <ul class="grid gap-1 text-sm">
+          <li v-for="week in recent" :key="week.week" class="flex items-baseline justify-between gap-3">
+            <span class="text-muted">{{ weekOf(week.week) }}</span>
+            <span class="tabular-nums">
+              {{ week.value }} {{ unit }}
+              <span v-if="week.change" :class="week.change > 0 ? 'text-accent' : 'text-muted'">{{ week.change > 0 ? '+' : '' }}{{ week.change }}</span>
+              <span class="text-xs text-muted"> · {{ week.sets }} set{{ week.sets === 1 ? '' : 's' }}</span>
+            </span>
+          </li>
+        </ul>
+        <p v-if="points.length < 2" class="mt-2 text-xs text-muted">The chart starts once two full weeks are logged.</p>
+      </template>
+      <p v-else class="text-sm text-muted">Nothing logged yet.</p>
+    </div>
+
+    <ExercisePicker
+      v-if="swapping"
+      class="mb-3"
+      :placeholder="`Swap ${exercise?.name ?? 'exercise'} for…`"
+      :exclude="taken"
+      @pick="pickSwap"
+      @cancel="swapping = false"
+    />
 
     <p v-if="!complete && !bodyweight && readyForMore(item, last)" class="mb-2 flex items-center gap-1.5 rounded-lg bg-accent-soft px-2.5 py-1.5 text-xs text-accent">
       <TrendingUp class="size-3.5 shrink-0" /> Top of the range on every set last time. Add weight.
