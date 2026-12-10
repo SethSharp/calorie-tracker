@@ -4,9 +4,10 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import LiftChart from '../components/LiftChart.vue'
 import { useLiveQuery } from '../composables/useLiveQuery'
-import { formatDay } from '../lib/date'
+import { formatDay, fromDateKey, shiftDate, toDateKey } from '../lib/date'
 import { db, isLive, type Exercise, type WorkoutSet } from '../lib/db'
-import { formatSets, topSet } from '../lib/train'
+import { dueFrom } from '../lib/measure'
+import { formatSets, topSet, weeklyAverages } from '../lib/train'
 
 const props = defineProps<{ id: string }>()
 
@@ -30,6 +31,30 @@ const points = computed(() =>
 )
 const best = computed(() => topSet(sessions.value.map((session) => session.top)))
 
+// How many weeks the list under the weekly chart shows, newest first
+const RECENT_WEEKS = 8
+
+const weeks = computed(() => weeklyAverages(sets.value, !!exercise.value?.bodyweight))
+const thisWeek = computed(() => dueFrom(toDateKey(), 1))
+// The week still under way would drag the line down with a light start, so the chart is finished weeks
+const weekPoints = computed(() => weeks.value.filter((week) => week.week < thisWeek.value).map((week) => ({ date: week.week, value: week.value })))
+
+// Each week against the one straight before it. None for the week under way, or after a week off
+const recentWeeks = computed(() =>
+  weeks.value
+    .map((week, index) => {
+      const before = weeks.value[index - 1]
+      const comparable = !!before && shiftDate(before.week, 7) === week.week && week.week < thisWeek.value
+
+      return { ...week, change: comparable ? Math.round((week.value - before.value) * 10) / 10 : undefined }
+    })
+    .slice(-RECENT_WEEKS)
+    .reverse(),
+)
+
+const weekOf = (key: string) =>
+  key === thisWeek.value ? 'This week so far' : `Week of ${fromDateKey(key).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}`
+
 const update = (values: Partial<Pick<Exercise, 'name' | 'perSide' | 'bodyweight'>>) =>
   db.exercises.update(props.id, { ...values, updatedAt: Date.now() })
 
@@ -49,6 +74,25 @@ function rename(event: Event) {
     </button>
     <h1 class="min-w-0 truncate text-lg font-semibold">{{ exercise?.name ?? 'Exercise' }}</h1>
   </header>
+
+  <section v-if="weeks.length" class="mb-3 rounded-2xl bg-surface p-4">
+    <h2 class="font-medium">Weekly average</h2>
+    <p class="mb-3 text-xs text-muted">Average {{ exercise?.bodyweight ? 'reps' : 'weight' }} per set, Monday to Sunday</p>
+
+    <LiftChart v-if="weekPoints.length > 1" class="mb-3" :points="weekPoints" :unit label="Average per set, by week" />
+    <p v-else class="mb-3 text-sm text-muted">The chart starts once two full weeks are logged.</p>
+
+    <ul class="divide-y divide-border text-sm">
+      <li v-for="week in recentWeeks" :key="week.week" class="flex items-baseline justify-between gap-3 py-2">
+        <span class="text-muted">{{ weekOf(week.week) }}</span>
+        <span class="tabular-nums">
+          {{ week.value }} {{ unit }}
+          <span v-if="week.change" :class="week.change > 0 ? 'text-accent' : 'text-muted'">{{ week.change > 0 ? '+' : '' }}{{ week.change }}</span>
+          <span class="text-xs text-muted"> · {{ week.sets }} set{{ week.sets === 1 ? '' : 's' }}</span>
+        </span>
+      </li>
+    </ul>
+  </section>
 
   <section v-if="sessions.length" class="mb-3 rounded-2xl bg-surface p-4">
     <div class="mb-3 flex items-baseline justify-between gap-3">

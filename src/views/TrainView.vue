@@ -274,7 +274,6 @@ function add(exerciseId: string) {
           :exercise="exercisesById.get(item.exerciseId)"
           :logged="daySets.filter((set) => set.exerciseId === item.exerciseId)"
           :last="lastSets(sets, item.exerciseId, date)"
-          :history="sets.filter((set) => set.exerciseId === item.exerciseId)"
           :taken
           @swap="swap(item.exerciseId, $event)"
           @remove="remove(item.exerciseId)"
